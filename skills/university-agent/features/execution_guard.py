@@ -58,9 +58,9 @@ def validate_command(args: Namespace) -> None:
             "원격 강좌 변경은 미리보기만으로 저장하지 않아요. 대상과 변경 내용을 확인한 뒤 --apply를 지정해 주세요."
         )
     if command in {"tls-activity-control", "tls-quiz-question-control"} and not getattr(args, "apply", False):
-        # These commands already have an explicit apply switch; keep the check
-        # here so future callers cannot accidentally remove the boundary.
-        return
+        raise ExecutionPolicyError(
+            "원격 활동·문항 변경은 미리보기만으로 저장하지 않아요. 대상과 변경 내용을 확인한 뒤 --apply를 지정해 주세요."
+        )
     if command == "tls-backup-restore":
         if getattr(args, "execute", False) and not getattr(args, "apply", False):
             raise ExecutionPolicyError(
@@ -76,4 +76,36 @@ def require_apply(apply: bool, action: str) -> None:
         )
 
 
-__all__ = ["ExecutionPolicyError", "require_apply", "validate_command"]
+def validate_script_invocation(script: str, argv: list[str]) -> None:
+    """Enforce the same boundary when a script is launched directly.
+
+    Markdown guidance is useful for an agent, but it is not a security boundary:
+    users and agents can invoke a Python entry point without ``run_agent.py``.
+    High-impact remote writers therefore call this small entry hook before
+    parsing credentials or opening a session.  It deliberately validates only
+    command shape; secrets are still handled by the credential providers.
+    """
+    values = {"script": script, "argv": argv}
+    _reject_secret_arguments(values)  # catches future secret-shaped wrappers
+    for token in argv:
+        option = str(token).split("=", 1)[0].lstrip("-")
+        if option and _SECRET_NAME.search(option):
+            raise ExecutionPolicyError(
+                f"보안 정보는 명령 인자로 받지 않아요({token}). 연결 화면과 보호 저장소를 사용해 주세요."
+            )
+    if script in {
+        "control_tls_activities.py",
+        "control_tls_quiz_questions.py",
+        "update_autonomous_course.py",
+        "update_autonomous_section.py",
+    } and "--apply" not in argv:
+        raise ExecutionPolicyError(
+            "원격 변경은 미리보기만으로 저장하지 않아요. 대상과 변경 내용을 확인한 뒤 --apply를 지정해 주세요."
+        )
+    if script == "restore_moodle_backup.py" and "--execute" in argv and "--apply" not in argv:
+        raise ExecutionPolicyError("실제 복구는 --apply와 --execute를 함께 지정해야 해요.")
+    if script == "submit_tls_assignment.py" and "--apply" in argv and "--confirm" not in argv:
+        raise ExecutionPolicyError("실제 제출은 --confirm 제출을 함께 지정해야 해요.")
+
+
+__all__ = ["ExecutionPolicyError", "require_apply", "validate_command", "validate_script_invocation"]

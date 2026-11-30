@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from features.autonomous_course_policy import AutonomousCoursePolicyError, course_external_id_from_url
+from features.execution_guard import ExecutionPolicyError, validate_script_invocation
 from providers.credentials import CredentialInputRequired
 from providers.moodle_provider import MoodleTLSProvider
 from providers.moodle_session import LoginError
@@ -326,6 +327,10 @@ def _first_wizard_form(html: str, button: str) -> dict[str, object]:
 
 
 def main() -> None:
+    try:
+        validate_script_invocation(Path(__file__).name, sys.argv[1:])
+    except ExecutionPolicyError as exc:
+        raise SystemExit(f"{exc.code}: {exc}") from exc
     parser = argparse.ArgumentParser(description="Prepare or upload a verified Moodle course backup")
     parser.add_argument("--backup", required=True, type=Path)
     parser.add_argument("--course-url", required=True)
