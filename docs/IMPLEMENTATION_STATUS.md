@@ -4,6 +4,13 @@
 자동 검사 통과율이나 보안 인증 점수가 아니다. 배포 대상은 개발 환경이 준비되지 않은 macOS·Windows 사용자다.
 새 코드를 작성한 사실만으로 실제 배포가 검증된 것으로 계산하지 않는다.
 
+> **2026-11-30 CI 재검증**: 원격 `turtleneck`의 실행 가드·PDF 테스트 수정본(`65d1d3b3`)에서
+> GitHub Actions run `46436945805`가 완료됐다. macOS·Windows study-materials, Moodle, 동기화,
+> Rust core, gateway, standalone 본체·보조 앱 작업이 모두 성공했다. `study-materials`에는
+> `pypdf>=5,<7`를 명시적으로 설치하고, 선택 의존성이 없는 환경에서는 lazy reader의 실제 사용
+> 가능 여부를 기준으로 건너뛰도록 수정했다. 이 CI 성공은 깨끗한 개인 실기기·Keychain 권한·학교
+> 실서버 트래픽 검증을 대신하지 않는다.
+
 > **2026-11-30 추가 검증**: 현재 코드로 macOS arm64 무설치 본체와 보조 앱을 다시 빌드했다.
 > Python·Git이 없는 임시 `HOME`에서 본체 `--version`, 도움말, `companion --status`를 실행했고,
 > 보조 앱 상태에는 비밀번호·쿠키·세션·토큰이 포함되지 않았다. 실제 Keychain 항목 권한은 별도
