@@ -119,7 +119,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Update safe settings of one KKU TLS autonomous course")
     parser.add_argument("--course-url", required=True)
     parser.add_argument("--set", dest="settings", action="append", default=[], metavar="FIELD=VALUE")
+    parser.add_argument("--apply", action="store_true", help="확인한 설정을 실제 TLS에 저장")
     args = parser.parse_args()
+    if not args.apply:
+        raise SystemExit("원격 강좌 변경은 --apply 없이는 실행하지 않아요. 대상과 변경 내용을 먼저 확인해 주세요.")
     updates = {}
     for item in args.settings:
         if "=" not in item:

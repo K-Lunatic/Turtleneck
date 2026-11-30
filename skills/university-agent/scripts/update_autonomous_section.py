@@ -237,7 +237,10 @@ def main() -> None:
     parser.add_argument("--append-summary", default="")
     parser.add_argument("--remove-summary", default="")
     parser.add_argument("--replace-summary", default="")
+    parser.add_argument("--apply", action="store_true", help="확인한 토픽 변경을 실제 TLS에 저장")
     args = parser.parse_args()
+    if not args.apply:
+        raise SystemExit("원격 토픽 변경은 --apply 없이는 실행하지 않아요. 대상과 변경 내용을 먼저 확인해 주세요.")
     try:
         print(json.dumps(update_section_name(args.course_url, args.section, args.name,
                                              args.append_summary, args.remove_summary,

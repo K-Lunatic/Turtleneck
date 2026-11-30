@@ -320,38 +320,43 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
         secret_bytes = secret.encode("utf-8")
         item = ctypes.c_void_p()
         password_buffer = ctypes.create_string_buffer(secret_bytes)
+        # Look up the exact entry first.  The old add-then-repair sequence could
+        # ask macOS once for the add and again for the duplicate lookup during a
+        # single registration.  Existing entries are now modified in place;
+        # only a missing entry takes the add path.
+        existing_length = ctypes.c_uint32()
+        existing_data = ctypes.c_void_p()
+        existing = ctypes.c_void_p()
         with _keychain_interaction(
             security, os.environ.get("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION") == "1"
         ):
-            status = security.SecKeychainAddGenericPassword(
+            lookup = security.SecKeychainFindGenericPassword(
                 None, len(service_bytes), service_bytes, len(account_bytes), account_bytes,
-                len(secret_bytes), ctypes.cast(password_buffer, ctypes.c_void_p), ctypes.byref(item),
+                ctypes.byref(existing_length), ctypes.byref(existing_data), ctypes.byref(existing),
             )
+        if existing_data:
+            security.SecKeychainItemFreeContent(None, existing_data)
+        if lookup == 0 and existing:
+            item = existing
+            existing = ctypes.c_void_p()
+            try:
+                status = security.SecKeychainItemModifyAttributesAndData(
+                    item, None, len(secret_bytes), ctypes.cast(password_buffer, ctypes.c_void_p)
+                )
+            finally:
+                if existing:
+                    core_foundation.CFRelease(existing)
+        elif lookup == -25300:  # errSecItemNotFound
+            with _keychain_interaction(
+                security, os.environ.get("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION") == "1"
+            ):
+                status = security.SecKeychainAddGenericPassword(
+                    None, len(service_bytes), service_bytes, len(account_bytes), account_bytes,
+                    len(secret_bytes), ctypes.cast(password_buffer, ctypes.c_void_p), ctypes.byref(item),
+                )
+        else:
+            raise OSError(f"Keychain lookup failed ({lookup})")
         try:
-            if status == -25299:  # errSecDuplicateItem: replace only this exact entry.
-                length = ctypes.c_uint32()
-                data = ctypes.c_void_p()
-                existing = ctypes.c_void_p()
-                with _keychain_interaction(
-                    security, os.environ.get("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION") == "1"
-                ):
-                    lookup = security.SecKeychainFindGenericPassword(
-                        None, len(service_bytes), service_bytes, len(account_bytes), account_bytes,
-                        ctypes.byref(length), ctypes.byref(data), ctypes.byref(existing),
-                    )
-                if data:
-                    security.SecKeychainItemFreeContent(None, data)
-                if lookup != 0 or not existing:
-                    raise OSError(f"Keychain lookup failed ({lookup})")
-                try:
-                    status = security.SecKeychainItemModifyAttributesAndData(
-                        existing, None, len(secret_bytes), ctypes.cast(password_buffer, ctypes.c_void_p)
-                    )
-                    item = existing
-                    existing = ctypes.c_void_p()
-                finally:
-                    if existing:
-                        core_foundation.CFRelease(existing)
             if status != 0:
                 raise OSError(f"Keychain write failed ({status})")
             # Trust only the executable that saved the item. Never use an empty
@@ -360,7 +365,16 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
         finally:
             if item:
                 core_foundation.CFRelease(item)
-        if _read_keychain_secret(service, account) != secret:
+        # Verify through the same native API without falling back to a second
+        # `security` process. The fallback can open another authorization prompt
+        # during one registration attempt.
+        migration = os.environ.pop("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION", None)
+        try:
+            verified = _read_keychain_secret(service, account)
+        finally:
+            if migration is not None:
+                os.environ["TURTLENECK_ALLOW_KEYCHAIN_MIGRATION"] = migration
+        if verified != secret:
             raise OSError("Keychain write verification failed")
         return
     subprocess.run(
