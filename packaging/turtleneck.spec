@@ -14,6 +14,8 @@ datas = [
     (str(ROOT / "assets" / "turtleneck.png"), "assets"),
     (str(ROOT / "plugin.json"), "."),
     (str(ROOT / ".claude-plugin"), ".claude-plugin"),
+    (str(ROOT / ".codex-plugin"), ".codex-plugin"),
+    (str(ROOT / "hooks"), "hooks"),
     (str(ROOT / "README.md"), "."),
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "SECURITY.md"), "."),

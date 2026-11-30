@@ -34,6 +34,11 @@ executable; both expose the same local dashboard, profile summary and login flow
 It does
 not call the network, school login, or a real account during packaging tests.
 
+The desktop bundle also carries the host hook manifest and runtime guard. A host
+that supports lifecycle hooks can enforce the local command contract; the hook
+does not open a login window or start synchronization by itself. Hosts without
+hooks still use the Python execution guard.
+
 ## Public release policy
 
 Public desktop artifacts are intentionally unsigned because no Apple Developer or
