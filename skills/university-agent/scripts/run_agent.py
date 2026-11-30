@@ -51,6 +51,7 @@ from scripts.control_tls_quiz_questions import QuizQuestionError, control_questi
 from providers.moodle_session import LoginError
 from providers.forms import FormUnavailable
 from features.secret_boundary import redact_output
+from features.execution_guard import ExecutionPolicyError, validate_command
 from providers.credentials import load_username, profile_db_path, site_key
 from features.profile_context import select_profile
 from features import study_sources
@@ -59,7 +60,10 @@ from features.language import apply_preferred_language
 from storage.local_db import LocalDatabase
 from storage.private_files import atomic_write_text
 
-# An explicit local identity must not trigger a Keychain lookup for read-only commands.
+# The account marker contains only the non-secret username.  It is safe to read
+# during startup and is needed to select the right local DB after a reboot. Do
+# not replace this with load()/load_session(): password and cookie reads remain
+# deferred until a command actually needs a live session.
 if os.environ.get("UNIVERSITY_AGENT_USER_ID"):
     default_user_id = ""
 else:
@@ -498,10 +502,12 @@ def main() -> None:
     course_update = sub.add_parser('tls-course-update', help='관찰된 TLS 강좌 설정 저장 엔드포인트로 안전한 설정 수정')
     course_update.add_argument('--course-url', required=True)
     course_update.add_argument('--set', dest='settings', action='append', default=[], metavar='FIELD=VALUE')
+    course_update.add_argument('--apply', action='store_true', help='확인한 설정을 실제 TLS에 저장')
     section_update = sub.add_parser('tls-section-update', help='화면에서 확인한 TLS 토픽 편집 링크로 이름 수정')
     section_update.add_argument('--course-url', required=True)
     section_update.add_argument('--section', required=True)
     section_update.add_argument('--name', required=True)
+    section_update.add_argument('--apply', action='store_true', help='확인한 토픽 이름을 실제 TLS에 저장')
     activity_inspect = sub.add_parser('tls-activity-inspect', help='TLS 활동 추가 양식을 읽기 전용으로 점검')
     activity_inspect.add_argument('--course-id', required=True)
     activity_control = sub.add_parser('tls-activity-control', help='TLS 활동 여러 개를 한 계획으로 점검·저장')
@@ -560,6 +566,14 @@ def main() -> None:
     document_parser.add_argument('--text-offset', type=int, default=0, help='본문 내 문자 시작 위치')
     document_parser.add_argument('--consent', action='store_true', help='사용자가 선택한 자료의 저장·학습 활용 동의')
     args = parser.parse_args()
+    try:
+        validate_command(args)
+    except ExecutionPolicyError as error:
+        result = {"toolCalls": [], "data": {"performed": False},
+                  "error": {"code": error.code, "message": str(error)},
+                  "answer": str(error)}
+        print(json.dumps(redact_output(result), ensure_ascii=False, separators=(',', ':')))
+        sys.exit(1)
 
     if args.site or args.account_alias or (args.command == "ask" and not os.environ.get("UNIVERSITY_AGENT_DB")):
         decision = select_profile(getattr(args, 'text', ''), site=site_key(args.site) if args.site else None,
@@ -843,6 +857,8 @@ def main() -> None:
                       'error': {'code': 'AUTONOMOUS_COURSE_INVALID', 'message': str(error)}, 'answer': str(error)}
     elif args.command == 'tls-course-update':
         try:
+            if not args.apply:
+                raise ExecutionPolicyError('원격 강좌 변경은 --apply 없이는 실행하지 않아요.')
             updates = {}
             for item in args.settings:
                 if '=' not in item:
@@ -857,6 +873,8 @@ def main() -> None:
                       'error': {'code': 'AUTONOMOUS_COURSE_UPDATE_INVALID', 'message': str(error)}, 'answer': str(error)}
     elif args.command == 'tls-section-update':
         try:
+            if not args.apply:
+                raise ExecutionPolicyError('원격 토픽 변경은 --apply 없이는 실행하지 않아요.')
             data = update_section_name(args.course_url, args.section, args.name)
             result = {'toolCalls': ['update_autonomous_section'], 'data': data,
                       'answer': 'TLS 토픽 이름을 저장하고 다시 확인했어요.'}

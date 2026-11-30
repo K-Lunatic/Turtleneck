@@ -237,13 +237,14 @@ class TlsLoginTests(unittest.TestCase):
         with patch.object(tls_auth, 'resume_saved_session', return_value=None), \
              patch.object(tls_auth, 'load', return_value=('student', 'secret')), \
              patch.object(tls_auth, 'MoodleSession', Session), \
-             patch.object(tls_auth, 'save'), \
+             patch.object(tls_auth, 'save') as save, \
              patch.object(tls_auth, 'save_session') as save_session, \
              redirect_stdout(io.StringIO()) as output:
             username, _session = tls_auth.authenticated_session('https://tls.example')
 
         self.assertEqual(username, 'student')
         save_session.assert_called_once()
+        save.assert_not_called()
         self.assertNotIn('Keychain', output.getvalue())
         self.assertNotIn('secret', output.getvalue())
 
