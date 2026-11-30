@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from features.autonomous_course_policy import course_external_id_from_url
+from features.execution_guard import require_apply
 from providers.credentials import CredentialInputRequired
 from providers.moodle_provider import MoodleTLSProvider
 from providers.moodle_session import LoginError
@@ -83,7 +84,8 @@ def _validate_updates(updates: dict[str, str]) -> None:
             raise CourseUpdateError(f"{name} 값이 허용 범위를 벗어났어요.")
 
 
-def update_course_settings(course_url: str, updates: dict[str, str]) -> dict[str, object]:
+def update_course_settings(course_url: str, updates: dict[str, str], *, apply: bool = False) -> dict[str, object]:
+    require_apply(apply, "자율강좌 설정 변경")
     _validate_updates(updates)
     course_id = course_external_id_from_url(course_url)
     try:
@@ -130,7 +132,7 @@ def main() -> None:
         name, value = item.split("=", 1)
         updates[name] = value
     try:
-        print(json.dumps(update_course_settings(args.course_url, updates), ensure_ascii=False))
+        print(json.dumps(update_course_settings(args.course_url, updates, apply=args.apply), ensure_ascii=False))
     except (CourseUpdateError, LoginError, OSError, ValueError) as error:
         raise SystemExit(str(error)) from error
 
