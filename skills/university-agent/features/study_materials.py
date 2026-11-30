@@ -19,15 +19,19 @@ from typing import Any
 from features import material_cache
 from features.guidance import resource_unavailable_reason
 
-try:
-    from pypdf import PdfReader
-except ImportError:
-    PdfReader = None
-
 _SWIFT_LOCK = Lock()
 _IMAGE_SUFFIXES = {'.gif', '.jpe', '.jpeg', '.jpg', '.png', '.svg', '.svgz'}
 _MAX_EXTRACTED_IMAGES = 100
 _MAX_EXTRACTED_IMAGE_BYTES = 8_000_000
+
+
+def _pdf_reader():
+    """Load the optional PDF parser only when a PDF is actually opened."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return None
+    return PdfReader
 
 def _normalize(value: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFKC", value).casefold() if char.isalnum())
@@ -188,18 +192,19 @@ def _text_sections(path: Path) -> list[dict[str, str]]:
 
 def _pdf_sections(paths: list[Path], script: Path, cache_dir: Path, image_root: Path | None = None,
                   source_keys: dict[str, str] | None = None) -> dict[str, list[dict[str, object]]]:
+    pdf_reader = _pdf_reader()
     pdftotext = shutil.which("pdftotext")
     swift = shutil.which("swift") if sys.platform == "darwin" else None
-    if not (PdfReader or pdftotext or swift):
+    if not (pdf_reader or pdftotext or swift):
         raise RuntimeError("PDF 읽기 도구가 없어요. 같은 Python에서 python -m pip install pypdf를 실행한 뒤 다시 시도해 주세요. Windows에서도 Swift는 필요 없어요.")
     output: dict[str, list[dict[str, object]]] = {}
     for path in paths:
         pages = []
         succeeded = False
         reader = None
-        if PdfReader:
+        if pdf_reader:
             try:
-                reader = PdfReader(path)
+                reader = pdf_reader(path)
                 if reader.is_encrypted:
                     raise RuntimeError('암호화된 PDF는 자동으로 해제하지 않습니다.')
                 for index, page in enumerate(reader.pages, 1):
