@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from test_project import ProjectTestBase, snapshot, upsert
 from storage.local_db import LocalDatabase
-from features.study_materials import _docx_sections, _hwpx_sections, _pdf_sections, _pptx_sections, _text_sections, study_materials, attached_material, original_files
+from features.study_materials import _docx_sections, _hwpx_sections, _pdf_sections, _pdf_reader, _pptx_sections, _text_sections, study_materials, attached_material, original_files
 
 
 class StudyMaterialsTests(ProjectTestBase):
@@ -123,8 +123,7 @@ class StudyMaterialsTests(ProjectTestBase):
         self.assertEqual(pages[str(path.resolve())][0]['text'], '본문은 읽을 수 있습니다.')
 
     def test_portable_reader_real_pdf_without_swift_or_poppler(self):
-        from features.study_materials import PdfReader
-        if PdfReader is None:
+        if _pdf_reader() is None:
             self.skipTest('Install requirements.txt to check portable PDF extraction')
         pdf = self.files / 'course-1' / 'lecture.pdf'
         pdf.write_bytes(self._pdf_with_text('Portable PDF'))
