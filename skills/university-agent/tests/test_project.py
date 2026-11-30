@@ -643,6 +643,43 @@ class ProjectTests(ProjectTestBase):
         self.assertEqual(trusted_path, '/tmp/turtleneck')
         self.assertTrue(any(call and call[0] == 14 for call in calls))
 
+    @unittest.skipIf(os.name == 'nt', 'macOS Keychain storage case')
+    def test_existing_keychain_item_is_not_retrusted_on_normal_write(self):
+        modified = []
+
+        def find(*args):
+            args[-1]._obj.value = 14
+            return 0
+
+        class NativeCall:
+            def __init__(self, callback=None, result=0):
+                self.callback = callback
+                self.result = result
+
+            def __call__(self, *args):
+                if self.callback:
+                    return self.callback(*args)
+                return self.result
+
+        security = SimpleNamespace(
+            SecKeychainAddGenericPassword=NativeCall(result=0),
+            SecKeychainFindGenericPassword=NativeCall(find),
+            SecKeychainItemModifyAttributesAndData=NativeCall(
+                lambda *args: modified.append(args) or 0),
+            SecKeychainItemFreeContent=NativeCall(),
+            SecKeychainItemDelete=NativeCall(),
+            SecKeychainSetUserInteractionAllowed=NativeCall(),
+        )
+        foundation = SimpleNamespace(CFRelease=NativeCall())
+        with patch.object(credentials.sys, 'platform', 'darwin'), \
+             patch.object(credentials.ctypes, 'CDLL', side_effect=[security, foundation]), \
+             patch.object(credentials, '_read_keychain_secret', return_value='same-secret'), \
+             patch.object(credentials, '_trust_current_executable') as trust, \
+             patch.dict(os.environ, {'TURTLENECK_ALLOW_KEYCHAIN_MIGRATION': '0'}):
+            credentials._save_keychain_secret('university-agent/tls', 'default', 'same-secret')
+        self.assertEqual(len(modified), 1)
+        trust.assert_not_called()
+
     def test_windows_credentials_use_user_bound_protection(self):
         config = Path(self.temp.name) / 'windows-account.json'
         with patch.object(credentials, 'CONFIG_PATH', config), patch.object(credentials.os, 'name', 'nt'), patch.object(credentials, '_windows_protect', return_value=b'protected-password') as protect:
