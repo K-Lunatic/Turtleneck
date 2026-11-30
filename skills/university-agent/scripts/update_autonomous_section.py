@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from features.autonomous_course_policy import course_external_id_from_url, validate_visible_name
+from features.execution_guard import require_apply
 from providers.credentials import CredentialInputRequired
 from providers.moodle_provider import MoodleTLSProvider
 from providers.moodle_session import LoginError
@@ -160,7 +161,8 @@ def _enable_edit_mode(session: MoodleSession, course_id: str, html: str, page_ur
 
 def update_section_name(course_url: str, section_number: str, name: str,
                         summary_append: str = "", summary_remove: str = "",
-                        summary_replace: str = "") -> dict[str, object]:
+                        summary_replace: str = "", *, apply: bool = False) -> dict[str, object]:
+    require_apply(apply, "자율강좌 토픽 변경")
     if not re.fullmatch(r"[1-9][0-9]*", str(section_number)):
         raise SectionUpdateError("토픽 번호는 1 이상의 숫자여야 해요.")
     name = validate_visible_name(name, field="토픽 이름")
@@ -244,7 +246,7 @@ def main() -> None:
     try:
         print(json.dumps(update_section_name(args.course_url, args.section, args.name,
                                              args.append_summary, args.remove_summary,
-                                             args.replace_summary), ensure_ascii=False))
+                                             args.replace_summary, apply=args.apply), ensure_ascii=False))
     except (SectionUpdateError, LoginError, OSError, ValueError) as error:
         raise SystemExit(str(error)) from error
 
