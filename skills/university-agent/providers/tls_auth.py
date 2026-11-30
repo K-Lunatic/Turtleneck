@@ -68,7 +68,14 @@ def resume_saved_session(base_url: str, requested_username: str | None = None,
         if requested_username and requested_username != username:
             return None
         session = MoodleSession(base_url)
-        session.restore_cookies(load_session(username, profile_alias, site))
+        try:
+            cookies = load_session(username, profile_alias, site)
+        except ProtectedStoreAccessError:
+            # A stale session item must not prevent a normal password-backed
+            # reconnect. The credential item is checked by the caller next;
+            # only that failure needs an explicit user reconnect.
+            return None
+        session.restore_cookies(cookies)
         if session.resume():
             return username, session
         clear_session(username, profile_alias, site)
