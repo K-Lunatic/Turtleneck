@@ -69,6 +69,17 @@ class ProfileAccountTests(unittest.TestCase):
                 self.assertNotIn("helper-password", marker_text)
                 self.assertEqual({item["site"] for item in credentials.list_profiles()}, {"tls.kku.ac.kr", "lms.mokwon.ac.kr"})
 
+    @unittest.skipIf(os.name == "nt", "macOS Keychain storage case")
+    def test_same_password_registration_does_not_write_keychain_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "tls-account.json"
+            with patch.object(credentials, "CONFIG_PATH", config), \
+                 patch.object(credentials, "_save_keychain_secret") as save_secret, \
+                 patch.object(credentials, "_read_keychain_secret", return_value="same-password"):
+                credentials.save("kku-user", "same-password", "본계정", "tls.kku.ac.kr")
+                credentials.save("kku-user", "same-password", "본계정", "tls.kku.ac.kr")
+        save_secret.assert_called_once_with("university-agent/tls", "본계정", "same-password")
+
     @unittest.skipIf(os.name == "nt", "macOS Keychain session case")
     def test_session_markers_keep_other_aliases(self):
         with tempfile.TemporaryDirectory() as folder:
