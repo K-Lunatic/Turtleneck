@@ -6,7 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.update_autonomous_section import _EditModeFormParser, _SectionFormParser, _SectionLinkParser
+from features.execution_guard import ExecutionPolicyError
+from scripts.update_autonomous_section import _EditModeFormParser, _SectionFormParser, _SectionLinkParser, update_section_name
 
 
 class AutonomousSectionUpdateTests(unittest.TestCase):
@@ -41,6 +42,10 @@ class AutonomousSectionUpdateTests(unittest.TestCase):
         self.assertEqual(parser.fields['id'], '869934')
         self.assertEqual(parser.fields['summary_editor[text]'], '내용')
         self.assertEqual(parser.fields['usedefaultname'], '1')
+
+    def test_direct_update_call_requires_apply_before_network(self):
+        with self.assertRaises(ExecutionPolicyError):
+            update_section_name('https://tls.example/course/view.php?id=1', '1', '새 토픽')
 
 
 if __name__ == '__main__':

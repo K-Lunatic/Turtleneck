@@ -6,7 +6,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.update_autonomous_course import CourseUpdateError, _parse_form, _validate_updates
+from features.execution_guard import ExecutionPolicyError
+from scripts.update_autonomous_course import CourseUpdateError, _parse_form, _validate_updates, update_course_settings
 
 
 class AutonomousCourseUpdateTests(unittest.TestCase):
@@ -25,6 +26,10 @@ class AutonomousCourseUpdateTests(unittest.TestCase):
     def test_rejects_unapproved_setting(self):
         with self.assertRaises(CourseUpdateError):
             _validate_updates({'format': 'topics'})
+
+    def test_direct_update_call_requires_apply_before_network(self):
+        with self.assertRaises(ExecutionPolicyError):
+            update_course_settings('https://tls.example/course/view.php?id=1', {})
 
 
 if __name__ == '__main__':
