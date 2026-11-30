@@ -136,7 +136,13 @@ def _read_keychain_secret(service: str, account: str) -> str:
                 # exact item without opening a Keychain prompt, then retry once.
                 # If macOS does not return an item handle, keep the explicit
                 # permission error instead of weakening the store boundary.
-                if item and _trust_current_executable(security, core_foundation, item):
+                # Never repair an old ACL during a background read.  ACL repair
+                # can itself open a macOS authorization sheet; doing it here
+                # made every sync look like a fresh login.  The explicit
+                # reconnect flow opts into this migration step.
+                if (item
+                        and os.environ.get("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION") == "1"
+                        and _trust_current_executable(security, core_foundation, item)):
                     core_foundation.CFRelease(item)
                     length = ctypes.c_uint32()
                     data = ctypes.c_void_p()
@@ -558,6 +564,19 @@ def save(username: str, password: str, alias: str | None = None, site: str = DEF
             linked_username, linked_password = _load_secret(alias, site)
             if linked_username == username and linked_password == password:
                 profiles[alias] = {"username": username, "credentialRef": reference}
+                _write_accounts(path, alias, profiles, site)
+                return
+        except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
+            pass
+    # A successful registration may be followed by a session refresh in the
+    # same command.  If the protected value is already identical, only update
+    # the local non-secret marker and avoid another Keychain write/authorization
+    # cycle altogether.
+    if isinstance(existing, dict) and existing.get("username") == username and not reference:
+        try:
+            stored_username, stored_password = _load_secret(alias, site)
+            if stored_username == username and stored_password == password:
+                profiles[alias] = {"username": username}
                 _write_accounts(path, alias, profiles, site)
                 return
         except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
