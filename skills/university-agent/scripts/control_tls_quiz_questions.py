@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from providers.moodle_session import LoginError
+from features.execution_guard import ExecutionPolicyError, validate_script_invocation
 from scripts.inspect_tls_activity_forms import _FormParser, authenticated_session
 
 
@@ -232,6 +233,10 @@ def control_questions(quiz_id: str, plan_path: Path, *, apply: bool = False) -> 
 
 
 def main() -> None:
+    try:
+        validate_script_invocation(Path(__file__).name, sys.argv[1:])
+    except ExecutionPolicyError as exc:
+        raise SystemExit(f"{exc.code}: {exc}") from exc
     parser = argparse.ArgumentParser(description="Inspect or create observed TLS quiz question forms")
     parser.add_argument("--quiz-id", required=True)
     parser.add_argument("--plan", type=Path)
