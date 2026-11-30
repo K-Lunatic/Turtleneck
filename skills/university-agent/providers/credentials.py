@@ -342,6 +342,7 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
             )
         if existing_data:
             security.SecKeychainItemFreeContent(None, existing_data)
+        created = False
         if lookup == 0 and existing:
             item = existing
             existing = ctypes.c_void_p()
@@ -353,6 +354,7 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
                 if existing:
                     core_foundation.CFRelease(existing)
         elif lookup == -25300:  # errSecItemNotFound
+            created = True
             with _keychain_interaction(
                 security, os.environ.get("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION") == "1"
             ):
@@ -365,9 +367,11 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
         try:
             if status != 0:
                 raise OSError(f"Keychain write failed ({status})")
-            # Trust only the executable that saved the item. Never use an empty
-            # trusted list, which would make every local app trusted.
-            _trust_current_executable(security, core_foundation, item)
+            # Trust a new item once, or explicitly repair an old item during
+            # reconnect. Reapplying the ACL on every session refresh can open
+            # a macOS authorization sheet even when the secret is unchanged.
+            if created or os.environ.get("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION") == "1":
+                _trust_current_executable(security, core_foundation, item)
         finally:
             if item:
                 core_foundation.CFRelease(item)
