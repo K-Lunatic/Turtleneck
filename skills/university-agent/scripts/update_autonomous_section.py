@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from features.autonomous_course_policy import course_external_id_from_url, validate_visible_name
-from features.execution_guard import require_apply
+from features.execution_guard import ExecutionPolicyError, require_apply, validate_script_invocation
 from providers.credentials import CredentialInputRequired
 from providers.moodle_provider import MoodleTLSProvider
 from providers.moodle_session import LoginError
@@ -232,6 +232,10 @@ def update_section_name(course_url: str, section_number: str, name: str,
 
 
 def main() -> None:
+    try:
+        validate_script_invocation(Path(__file__).name, sys.argv[1:])
+    except ExecutionPolicyError as exc:
+        raise SystemExit(f"{exc.code}: {exc}") from exc
     parser = argparse.ArgumentParser(description="Rename one TLS autonomous-course section through its observed edit link")
     parser.add_argument("--course-url", required=True)
     parser.add_argument("--section", required=True)
