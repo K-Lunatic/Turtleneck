@@ -80,7 +80,6 @@ class ProfileAccountTests(unittest.TestCase):
                 credentials.save("kku-user", "same-password", "본계정", "tls.kku.ac.kr")
         save_secret.assert_called_once_with("university-agent/tls", "본계정", "same-password")
 
-
     @unittest.skipIf(os.name == "nt", "macOS Keychain session case")
     def test_session_markers_keep_other_aliases(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -114,6 +113,19 @@ class ProfileAccountTests(unittest.TestCase):
                 self.assertEqual(set(state["profiles"]), {"one", "two"})
                 self.assertNotIn("cookie-one", session_path.read_text(encoding="utf-8"))
                 self.assertEqual(next(iter(credentials.load_session("one", "one", "tls.kku.ac.kr"))).value, "cookie-one")
+
+    @unittest.skipIf(os.name == "nt", "macOS Keychain session case")
+    def test_session_access_denial_does_not_try_legacy_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session_path = Path(folder) / "tls-session.json"
+            session_path.write_text(json.dumps({"activeAlias": "default", "profiles": {
+                "default": {"username": "student"}
+            }}), encoding="utf-8")
+            with patch.object(credentials, "SESSION_PATH", session_path), \
+                 patch.object(credentials, "_read_keychain_secret", side_effect=credentials.ProtectedStoreAccessError("denied")) as read:
+                with self.assertRaises(credentials.ProtectedStoreAccessError):
+                    credentials.load_session("student")
+            read.assert_called_once_with("university-agent/tls-session", "default")
 
     @unittest.skipIf(os.name == "nt", "macOS Keychain linking case")
     def test_explicit_cross_site_link_reuses_only_the_source_secret(self):
