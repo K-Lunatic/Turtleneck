@@ -52,7 +52,7 @@ from providers.moodle_session import LoginError
 from providers.forms import FormUnavailable
 from features.secret_boundary import redact_output
 from features.execution_guard import ExecutionPolicyError, validate_command
-from providers.credentials import profile_db_path, site_key
+from providers.credentials import load_username, profile_db_path, site_key
 from features.profile_context import select_profile
 from features import study_sources
 from scripts.gradkuya import add_arguments as gradkuya_arguments, execute as execute_gradkuya
@@ -60,13 +60,17 @@ from features.language import apply_preferred_language
 from storage.local_db import LocalDatabase
 from storage.private_files import atomic_write_text
 
-# Never read the OS secret store while importing the runner.  Import happens
-# before argparse dispatch, including for read-only commands and policy checks;
-# doing a Keychain lookup here was the source of repeated prompts.  A connected
-# profile supplies its username through the profile selector, an explicit local
-# identity, or the device marker. Authentication modules read protected values
-# only after a command has actually established that it needs a live session.
-default_user_id = ""
+# The account marker contains only the non-secret username.  It is safe to read
+# during startup and is needed to select the right local DB after a reboot. Do
+# not replace this with load()/load_session(): password and cookie reads remain
+# deferred until a command actually needs a live session.
+if os.environ.get("UNIVERSITY_AGENT_USER_ID"):
+    default_user_id = ""
+else:
+    try:
+        default_user_id = load_username()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+        default_user_id = ""
 DB_PATH = Path(os.environ.get("UNIVERSITY_AGENT_DB", Path.home() / ".university-agent" / "university.db")).expanduser()
 DEVICE_ID_PATH = DB_PATH.parent / "device-id"
 
