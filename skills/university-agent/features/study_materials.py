@@ -25,12 +25,32 @@ _MAX_EXTRACTED_IMAGES = 100
 _MAX_EXTRACTED_IMAGE_BYTES = 8_000_000
 
 
-def _pdf_reader():
-    """Load the optional PDF parser only when a PDF is actually opened."""
+def _load_pdf_reader():
     try:
         from pypdf import PdfReader
     except ImportError:
         return None
+    return PdfReader
+
+
+class _LazyPdfReader:
+    """Keep the old public ``PdfReader`` name without importing it at startup."""
+    def __new__(cls, *args, **kwargs):
+        reader = _load_pdf_reader()
+        if reader is None:
+            raise ImportError("pypdf is not installed")
+        return reader(*args, **kwargs)
+
+
+PdfReader = _LazyPdfReader
+
+
+def _pdf_reader():
+    """Load the optional PDF parser only when a PDF is actually opened."""
+    if PdfReader is None:
+        return None
+    if PdfReader is _LazyPdfReader:
+        return _load_pdf_reader()
     return PdfReader
 
 def _normalize(value: str) -> str:
