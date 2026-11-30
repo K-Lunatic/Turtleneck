@@ -102,12 +102,12 @@ def _authenticated_session_unlocked(base_url: str, requested_username: str | Non
     if resumed:
         _remember_authenticated_session(base_url, site, profile_alias, resumed)
         return resumed
+    needs_prompt = False
     if stored_only:
         username, password = load(profile_alias, site)
         if not username or not password:
             raise RuntimeError('저장된 학교 계정의 비밀번호가 비어 있어요. 연결 명령으로 한 번만 다시 입력해 주세요.')
     else:
-        needs_prompt = False
         try:
             username, password = load(profile_alias, site)
         except ProtectedStoreAccessError as error:
@@ -128,7 +128,11 @@ def _authenticated_session_unlocked(base_url: str, requested_username: str | Non
     session = MoodleSession(base_url)
     try:
         session.login(username, password)
-        if not stored_only:
+        # A password loaded successfully from the protected store is already
+        # registered. Re-saving it after every session refresh can trigger a
+        # Keychain write authorization and was a major source of repeated
+        # prompts. Only persist when this run actually collected credentials.
+        if needs_prompt:
             save(username, password, profile_alias, site)
     finally:
         password = None
