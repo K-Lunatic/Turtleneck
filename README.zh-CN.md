@@ -106,7 +106,7 @@ gemini skills list --all
 
 本项目主要在 macOS 和 Windows 桌面本地运行。移动端也通过运行在用户电脑上的 ChatGPT Actions 网关作为正式的可选路径支持；它不是独立的移动应用，也不提供设备之间的数据库自动同步。网关只是单台电脑的辅助功能，不是面向全校的公共服务。账号密码、会话 Cookie、OAuth 密钥、个人课程 ID、原始文件、数据库和学习包不会提交到仓库。请仅使用自己有权访问的账号和资料，并遵守学校及 Everytime 的使用政策。
 
-Turtleneck 不注册 `SessionStart` 或 `UserPromptSubmit` 生命周期 hook，不会在每条消息时打开登录窗口或启动完整同步。触发时机和不同宿主的行为见[自动运行说明](docs/HOST_AUTOMATION.md)。
+在支持插件生命周期 hook 的宿主上，Turtleneck 注册轻量的 `SessionStart`、`UserPromptSubmit` 和 `PreToolUse` hook。它们注入运行契约，并在工具执行前拒绝带有密码/会话秘密的参数或未经确认的远程写入；不会在每条消息时打开登录窗口或启动完整同步。没有 hook 的宿主仍由可执行运行器执行同样的检查。触发时机和不同宿主的行为见[自动运行说明](docs/HOST_AUTOMATION.md)。
 
 ### 移动端 Actions
 

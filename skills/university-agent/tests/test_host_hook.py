@@ -1,0 +1,50 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[3]
+HOOK = ROOT / "hooks" / "turtleneck-guard.js"
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is required for host hook tests")
+class HostHookTests(unittest.TestCase):
+    def run_hook(self, payload):
+        env = dict(os.environ, PLUGIN_DATA=str(ROOT / ".hook-test-state"))
+        return subprocess.run(
+            ["node", str(HOOK)], input=json.dumps(payload), text=True,
+            capture_output=True, check=True, env=env,
+        ).stdout
+
+    def test_session_start_injects_runtime_contract(self):
+        result = json.loads(self.run_hook({"hook_event_name": "SessionStart"}))
+        text = result["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("TURTLENECK RUNTIME CONTRACT", text)
+        self.assertIn("Never put passwords", text)
+
+    def test_pre_tool_use_denies_remote_write_without_apply(self):
+        result = json.loads(self.run_hook({
+            "hook_event_name": "PreToolUse",
+            "tool_input": {"command": "python3 scripts/control_tls_activities.py --course-id 1"},
+        }))
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_pre_tool_use_denies_secret_argument(self):
+        result = json.loads(self.run_hook({
+            "hook_event_name": "PreToolUse",
+            "tool_input": {"command": "python3 scripts/run_agent.py --password=hidden"},
+        }))
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_read_only_command_is_allowed(self):
+        self.assertEqual(self.run_hook({
+            "hook_event_name": "PreToolUse",
+            "tool_input": {"command": "python3 scripts/run_agent.py resources"},
+        }), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

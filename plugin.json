@@ -7,6 +7,7 @@
     "name": "K-Lunatic"
   },
   "repository": "https://github.com/K-Lunatic/Turtleneck",
+  "hooks": "./hooks/claude-codex-hooks.json",
   "extensions": {
     "com.openai": {
       "requires_local_executor": true,

@@ -111,7 +111,7 @@ On first use, a local connection form opens. Enter TLS and Everytime credentials
 
 This project runs primarily on a local macOS or Windows desktop. Mobile is also a supported optional path through the ChatGPT Actions gateway running on the user's computer; it is not a standalone mobile app and does not provide device-to-device database synchronization. The gateway is a one-computer helper, not a school-wide service. Account passwords, session cookies, OAuth secrets, personal course IDs, original files, databases, and learning packs are excluded from the repository. Use it only with accounts and materials you are authorized to access, and respect school and Everytime policies.
 
-Turtleneck does not register `SessionStart` or `UserPromptSubmit` lifecycle hooks. It does not open a login window or run a full sync for every prompt. See [host automation](docs/HOST_AUTOMATION.md) for the exact triggers and host differences.
+Turtleneck registers lightweight `SessionStart`, `UserPromptSubmit`, and `PreToolUse` hooks on hosts that support plugin lifecycle hooks. They inject the runtime contract and reject secret-shaped command arguments or unconfirmed remote writes; they do not open a login window or run a full sync for every prompt. The executable runner remains the enforcement fallback on hosts without hooks. See [host automation](docs/HOST_AUTOMATION.md) for exact triggers and host differences.
 
 ### Mobile Actions
 
