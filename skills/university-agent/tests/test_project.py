@@ -591,6 +591,28 @@ class ProjectTests(ProjectTestBase):
         self.assertEqual(interaction, [0, 1])
         run.assert_not_called()
 
+    def test_keychain_normal_read_never_repairs_an_old_acl(self):
+        class NativeCall:
+            def __init__(self, result):
+                self.result = result
+
+            def __call__(self, *args):
+                return self.result
+
+        security = SimpleNamespace(
+            SecKeychainSetUserInteractionAllowed=NativeCall(0),
+            SecKeychainFindGenericPassword=NativeCall(-25293),
+            SecKeychainItemFreeContent=NativeCall(0),
+        )
+        foundation = SimpleNamespace(CFRelease=NativeCall(0))
+        with patch.object(credentials.sys, 'platform', 'darwin'), \
+             patch.object(credentials.ctypes, 'CDLL', side_effect=[security, foundation]), \
+             patch.object(credentials, '_trust_current_executable') as repair, \
+             patch.dict(os.environ, {'TURTLENECK_ALLOW_KEYCHAIN_MIGRATION': '0'}):
+            with self.assertRaises(credentials.ProtectedStoreAccessError):
+                credentials._read_keychain_secret('university-agent/tls', 'default')
+        repair.assert_not_called()
+
     def test_keychain_acl_trusts_only_current_executable(self):
         calls = []
 
