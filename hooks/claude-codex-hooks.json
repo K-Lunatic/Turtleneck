@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "SessionStart": [{"matcher":"startup|resume|clear|compact","hooks":[{"type":"command","command":"node \"${CLAUDE_PLUGIN_ROOT}/hooks/turtleneck-guard.js\"","timeout":5,"statusMessage":"Loading Turtleneck runtime contract..."}]}],
+    "UserPromptSubmit": [{"hooks":[{"type":"command","command":"node \"${CLAUDE_PLUGIN_ROOT}/hooks/turtleneck-guard.js\"","timeout":5,"statusMessage":"Checking Turtleneck runtime contract..."}]}],
+    "PreToolUse": [{"matcher":"Bash|Shell|PowerShell","hooks":[{"type":"command","command":"node \"${CLAUDE_PLUGIN_ROOT}/hooks/turtleneck-guard.js\"","timeout":5,"statusMessage":"Checking Turtleneck command policy..."}]}]
+  }
+}
