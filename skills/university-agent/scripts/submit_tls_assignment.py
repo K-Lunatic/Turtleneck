@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from features.assignment_submission import confirmed, find_submission_form, format_submission_result, inspect, page_text, submission_result
+from features.execution_guard import ExecutionPolicyError, validate_script_invocation
 from providers.credentials import CredentialInputRequired
 from providers.moodle_session import LoginError
 from providers.tls_auth import authenticated_session
@@ -198,6 +199,10 @@ def submit(assignment_id: str, *, file_path: Path | None = None, text: str | Non
 
 
 def main() -> None:
+    try:
+        validate_script_invocation(Path(__file__).name, sys.argv[1:])
+    except ExecutionPolicyError as exc:
+        raise SystemExit(f"{exc.code}: {exc}") from exc
     parser = argparse.ArgumentParser(description='관찰된 TLS 과제 제출 양식으로 한 과제 제출')
     parser.add_argument('--assignment-id', required=True)
     parser.add_argument('--file', type=Path)
