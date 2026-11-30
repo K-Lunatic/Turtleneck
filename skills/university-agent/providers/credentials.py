@@ -766,7 +766,13 @@ def load_session(username: str, alias: str | None = None, site: str = DEFAULT_SI
                 break
             except ProtectedStoreAccessError:
                 raise
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
+            except OSError:
+                # An OS-level denial is not evidence that the legacy account
+                # key is missing. Trying the second key can show the same
+                # Keychain approval prompt again during one login attempt.
+                # Only a normal missing/empty item may use the legacy fallback.
+                raise
+            except (ValueError, subprocess.SubprocessError) as error:
                 last_error = error
         else:
             raise last_error or ValueError("저장된 학교 세션을 읽지 못했어요.")
