@@ -867,7 +867,7 @@ def main() -> None:
                     raise CourseUpdateError('--set은 FIELD=VALUE 형식이어야 해요.')
                 name, value = item.split('=', 1)
                 updates[name] = value
-            data = update_course_settings(args.course_url, updates)
+            data = update_course_settings(args.course_url, updates, apply=args.apply)
             result = {'toolCalls': ['update_autonomous_course'], 'data': data,
                       'answer': 'TLS 강좌 설정을 저장하고 다시 확인했어요.'}
         except (CourseUpdateError, LoginError, ValueError, OSError) as error:
@@ -877,7 +877,7 @@ def main() -> None:
         try:
             if not args.apply:
                 raise ExecutionPolicyError('원격 토픽 변경은 --apply 없이는 실행하지 않아요.')
-            data = update_section_name(args.course_url, args.section, args.name)
+            data = update_section_name(args.course_url, args.section, args.name, apply=args.apply)
             result = {'toolCalls': ['update_autonomous_section'], 'data': data,
                       'answer': 'TLS 토픽 이름을 저장하고 다시 확인했어요.'}
         except (SectionUpdateError, LoginError, ValueError, OSError) as error:
