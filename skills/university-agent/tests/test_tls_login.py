@@ -368,6 +368,12 @@ class TlsLoginTests(unittest.TestCase):
              patch.object(tls_auth, 'load_session', side_effect=credentials.subprocess.CalledProcessError(44, 'security')):
             self.assertIsNone(tls_auth.resume_saved_session('https://tls.example'))
 
+    def test_denied_keychain_session_falls_back_to_password_auth(self):
+        with patch.object(tls_auth, 'load_username', return_value='student'), \
+             patch.object(tls_auth, 'load_session', side_effect=credentials.ProtectedStoreAccessError('session ACL')):
+            self.assertIsNone(tls_auth.resume_saved_session('https://tls.example'))
+
+
     @unittest.skipIf(os.name == 'nt', 'Windows sessions use DPAPI and need no Keychain deletion')
     def test_expired_session_cleanup_uses_shared_keychain_delete_path(self):
         with tempfile.TemporaryDirectory() as folder:
