@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
 
 from providers.moodle_provider import MoodleTLSProvider
 from providers.moodle_session import LoginError, MoodleSession
+from features.execution_guard import ExecutionPolicyError, validate_script_invocation
 from scripts.inspect_tls_activity_forms import MODULES, _FormParser, authenticated_session
 
 
@@ -171,6 +172,10 @@ def control_activities(course_id: str, plan_path: Path, *, apply: bool = False) 
 
 
 def main() -> None:
+    try:
+        validate_script_invocation(Path(__file__).name, sys.argv[1:])
+    except ExecutionPolicyError as exc:
+        raise SystemExit(f"{exc.code}: {exc}") from exc
     parser = argparse.ArgumentParser(description="Control multiple observed TLS activity forms")
     parser.add_argument("--course-id", required=True)
     parser.add_argument("--plan", required=True, type=Path)
