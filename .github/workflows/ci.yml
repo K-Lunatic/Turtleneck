@@ -35,6 +35,10 @@ jobs:
         if: matrix.suite == 'assignments'
         with:
           node-version: '22'
+      - name: Install portable PDF reader
+        if: matrix.suite == 'study-materials'
+        shell: bash
+        run: python -m pip install 'pypdf>=5,<7'
       - name: Run skill tests
         shell: bash
         run: |
