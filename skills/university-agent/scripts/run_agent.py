@@ -25,7 +25,6 @@ if str(ROOT) not in sys.path:
 from features.assignments import assignment_answer, get_assignments
 from features.assignment_draft import prepare as prepare_assignment_draft, sources_for_assignment
 from features.assignment_selection import find_assignments, search_save_targets, selection_guidance, public_checkpoint, normalize
-from features.study_materials import study_materials, original_files
 from features.bookmarks import add_bookmark, bookmark_answer, delete_bookmark, list_bookmarks, validate_bookmark_target
 from features.context import format_current_context, get_current_context
 from features.context_bookmarks import format_resume_card, get_context_bookmark, list_unfinished_context_bookmarks, save_context_bookmark
@@ -782,6 +781,9 @@ def main() -> None:
                 store.close()
             result = {"toolCalls": ["import_study_pack"], "data": data, "answer": "학습 팩을 이 기기의 학습 공간에 추가했어요. 원본 파일과 학교 로그인 정보는 가져오지 않았습니다."}
     elif args.command == 'resource-file':
+        # Document parsers are optional and can be slow to import on a cold
+        # machine. Keep ordinary status/login commands independent of them.
+        from features.study_materials import original_files
         store = database()
         result = original_files(store.get_courses(USER_ID), store.get_resources(USER_ID),
             files_root=DB_PATH.parent / 'files', course_query=args.course,
@@ -918,6 +920,8 @@ def main() -> None:
     elif args.command == "study-materials":
         if not 1000 <= args.max_chars <= 80000:
             parser.error("--max-chars는 1000~80000 사이여야 합니다.")
+        # Load PDF/PPT extraction only for an explicit materials request.
+        from features.study_materials import study_materials
         store = database()
         result = study_materials(
             store.get_courses(USER_ID), store.get_resources(USER_ID),
