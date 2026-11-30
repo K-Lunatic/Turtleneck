@@ -68,4 +68,12 @@ def validate_command(args: Namespace) -> None:
             )
 
 
-__all__ = ["ExecutionPolicyError", "validate_command"]
+def require_apply(apply: bool, action: str) -> None:
+    """Protect a mutating function even when it is called without the CLI."""
+    if not apply:
+        raise ExecutionPolicyError(
+            f"{action}은(는) 확인 전에는 저장하지 않아요. 대상과 변경 내용을 확인한 뒤 --apply를 지정해 주세요."
+        )
+
+
+__all__ = ["ExecutionPolicyError", "require_apply", "validate_command"]
