@@ -21,6 +21,13 @@
 현재 병목은 코드 자체보다 실제 Keychain 승인 상태와 실서버 재측정이다. 이 두 조건이 해결되기 전에는
 실서버 부하 감소나 완전한 무재인증을 배포 보장으로 표현하지 않는다.
 
+> **2026-12-01 인증 반복 보정**: `5cb5ccd`에서 같은 실행 중 반복되는 Keychain 읽기와 동일 세션
+> 재저장을 프로세스 수명 캐시로 합쳤다. 보호 저장소 자체는 계속 macOS Keychain/Windows 보호
+> 저장소에만 두며, 캐시는 프로세스 종료 시 사라진다. 표적 85개와 전체 회귀 592개가 통과했고,
+> 최신 GitHub Actions run `46542505194`의 macOS·Windows 전체 job도 성공했다. 이는 한 실행에서의
+> 중복 승인 감소를 검증한 결과이며, 재시작 후 최초 승인·오래된 ACL·실 TLS 재측정까지 완료했다는
+> 뜻은 아니다.
+
 > **2026-11-30 CI 재검증**: 원격 `turtleneck`의 실행 가드·PDF 테스트 수정본(`65d1d3b3`)에서
 > GitHub Actions run `46436945805`가 완료됐다. macOS·Windows study-materials, Moodle, 동기화,
 > Rust core, gateway, standalone 본체·보조 앱 작업이 모두 성공했다. `study-materials`에는
