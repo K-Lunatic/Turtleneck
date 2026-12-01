@@ -31,6 +31,7 @@ _KEYCHAIN_INTERACTION_LOCK = threading.RLock()
 # Keychain item through several provider/code paths.
 _PROCESS_SECRET_CACHE: dict[tuple[str, str], str] = {}
 _PROCESS_SECRET_CACHE_LOCK = threading.RLock()
+_PROCESS_STORE_DENIALS: set[tuple[str, str]] = set()
 
 
 CredentialInputRequired = FormUnavailable
@@ -44,6 +45,15 @@ def clear_process_secret_cache() -> None:
     """Forget only in-memory secret copies; the OS store is untouched."""
     with _PROCESS_SECRET_CACHE_LOCK:
         _PROCESS_SECRET_CACHE.clear()
+        _PROCESS_STORE_DENIALS.clear()
+
+
+def _keychain_denial(service: str, account: str) -> ProtectedStoreAccessError:
+    with _PROCESS_SECRET_CACHE_LOCK:
+        _PROCESS_STORE_DENIALS.add((service, account))
+    return ProtectedStoreAccessError(
+        "macOS Keychain이 잠겨 있거나 접근 권한이 없어요. Keychain Access에서 해당 항목을 한 번 잠금 해제·항상 허용한 뒤 다시 시도해 주세요."
+    )
 
 
 def site_key(base_url: str | None = None) -> str:
@@ -112,8 +122,16 @@ def _read_keychain_secret(service: str, account: str) -> str:
     cache_key = (service, account)
     with _PROCESS_SECRET_CACHE_LOCK:
         cached = _PROCESS_SECRET_CACHE.get(cache_key)
+        denied = cache_key in _PROCESS_STORE_DENIALS
     if cached is not None:
         return cached
+    if denied and os.environ.get("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION") != "1":
+        raise ProtectedStoreAccessError(
+            "macOS Keychain 접근이 이미 거부됐어요. 연결 화면에서 한 번 허용한 뒤 다시 시도해 주세요."
+        )
+    if denied:
+        with _PROCESS_SECRET_CACHE_LOCK:
+            _PROCESS_STORE_DENIALS.discard(cache_key)
     if sys.platform == "darwin":
         try:
             security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
@@ -182,9 +200,7 @@ def _read_keychain_secret(service: str, account: str) -> str:
                             security.SecKeychainItemFreeContent(None, data)
                             if item:
                                 core_foundation.CFRelease(item)
-                raise ProtectedStoreAccessError(
-                    "macOS Keychain이 잠겨 있거나 접근 권한이 없어요. Keychain Access에서 해당 항목을 한 번 잠금 해제·항상 허용한 뒤 다시 시도해 주세요."
-                )
+                raise _keychain_denial(service, account)
             if status != -25300:  # errSecItemNotFound
                 raise OSError(f"Keychain read failed ({status})")
         except OSError as error:
@@ -391,6 +407,8 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
                     len(secret_bytes), ctypes.cast(password_buffer, ctypes.c_void_p), ctypes.byref(item),
                 )
         else:
+            if lookup in {-25293, -25308, -128}:
+                raise _keychain_denial(service, account)
             raise OSError(f"Keychain lookup failed ({lookup})")
         try:
             if status != 0:

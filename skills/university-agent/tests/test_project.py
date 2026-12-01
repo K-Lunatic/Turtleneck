@@ -564,6 +564,32 @@ class ProjectTests(ProjectTestBase):
                 credentials._read_keychain_secret('university-agent/tls', 'default')
         run.assert_not_called()
 
+    def test_repeated_keychain_denial_does_not_call_native_store_again(self):
+        class NativeCall:
+            def __init__(self, result):
+                self.result = result
+                self.calls = 0
+
+            def __call__(self, *args):
+                self.calls += 1
+                return self.result
+
+        find = NativeCall(-25293)
+        security = SimpleNamespace(
+            SecKeychainFindGenericPassword=find,
+            SecKeychainItemFreeContent=NativeCall(0),
+        )
+        foundation = SimpleNamespace(CFRelease=NativeCall(0))
+        with patch.object(credentials.sys, 'platform', 'darwin'), \
+             patch.object(credentials.ctypes, 'CDLL', side_effect=[security, foundation]), \
+             patch.object(credentials.subprocess, 'run') as run:
+            with self.assertRaises(credentials.ProtectedStoreAccessError):
+                credentials._read_keychain_secret('university-agent/tls', 'default')
+            with self.assertRaises(credentials.ProtectedStoreAccessError):
+                credentials._read_keychain_secret('university-agent/tls', 'default')
+        self.assertEqual(find.calls, 1)
+        run.assert_not_called()
+
     def test_keychain_normal_read_disables_interactive_prompt(self):
         interaction = []
 
