@@ -375,17 +375,11 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
         finally:
             if item:
                 core_foundation.CFRelease(item)
-        # Verify through the same native API without falling back to a second
-        # `security` process. The fallback can open another authorization prompt
-        # during one registration attempt.
-        migration = os.environ.pop("TURTLENECK_ALLOW_KEYCHAIN_MIGRATION", None)
-        try:
-            verified = _read_keychain_secret(service, account)
-        finally:
-            if migration is not None:
-                os.environ["TURTLENECK_ALLOW_KEYCHAIN_MIGRATION"] = migration
-        if verified != secret:
-            raise OSError("Keychain write verification failed")
+        # Do not read the item back here. A successful native write has already
+        # returned a status code, and a second read can trigger another
+        # Keychain approval sheet during one registration/session refresh.
+        # Login was verified by Moodle before this function is called; the next
+        # normal load remains the authoritative persistence check.
         return
     subprocess.run(
         ("/usr/bin/security", "add-generic-password", "-U", "-s", service,
