@@ -45,6 +45,12 @@ class HostHookTests(unittest.TestCase):
             "tool_input": {"command": "python3 scripts/run_agent.py resources"},
         }), "")
 
+    def test_moodle_script_name_is_not_treated_as_a_secret(self):
+        self.assertEqual(self.run_hook({
+            "hook_event_name": "PreToolUse",
+            "tool_input": {"command": "python3 scripts/moodle_teacher.py submissions"},
+        }), "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,9 @@
  * last lightweight check before a model's shell command is executed. */
 const fs = require('fs');
 
-const SECRET_ARG = /(?:password|passwd|pwd|secret|token|cookie|authorization|session|moodle|sesskey|csrf|api[_-]?key)\s*(?:=|\s)/i;
+// Match credential-shaped flags, not ordinary words in script names such as
+// `moodle_teacher.py` or `session_store.py`.
+const SECRET_ARG = /(?:^|\s)--?(?:password|passwd|pwd|secret|token|cookie|authorization|session|sesskey|csrf|api[_-]?key)(?:=|\s|$)/i;
 const MUTATING_SCRIPT = /(?:^|[\\/ ])(?:control_tls_activities|control_tls_quiz_questions|restore_moodle_backup|submit_tls_assignment|update_autonomous_course|update_autonomous_section)\.py(?:\s|$)/i;
 const MUTATING_COMMAND = /\btls-(?:course-update|section-update|activity-control|quiz-question-control|backup-restore)\b/i;
 
