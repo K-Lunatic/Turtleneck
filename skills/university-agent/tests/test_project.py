@@ -73,6 +73,8 @@ class FakeTLSSession:
 
 class ProjectTestBase(unittest.TestCase):
     def setUp(self):
+        credentials.clear_process_secret_cache()
+        self.addCleanup(credentials.clear_process_secret_cache)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.db_path = Path(self.temp.name) / 'test.db'
@@ -712,6 +714,14 @@ class KnownIntegrationIssues(ProjectTestBase):
         context = get_current_context(db, 'student-a', lambda: [])
         self.assertEqual(context['user']['name'], 'student-a')
         self.assertEqual(context['user']['department'], '테스트학과')
+
+    def test_keychain_write_is_skipped_when_same_secret_is_already_cached(self):
+        credentials.clear_process_secret_cache()
+        credentials._PROCESS_SECRET_CACHE[("service", "account")] = "same-secret"
+        with patch.object(credentials, '_read_keychain_secret') as read, \
+             patch.object(credentials.sys, 'platform', 'darwin'):
+            credentials._save_keychain_secret("service", "account", "same-secret")
+        read.assert_not_called()
 
     def test_other_users_notices_survive_sync(self):
         db = LocalDatabase(self.db_path); self.addCleanup(db.close)
