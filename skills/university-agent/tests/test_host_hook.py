@@ -51,6 +51,18 @@ class HostHookTests(unittest.TestCase):
             "tool_input": {"command": "python3 scripts/moodle_teacher.py submissions"},
         }), "")
 
+    def test_invalid_hook_input_fails_closed(self):
+        result = subprocess.run(
+            ["node", str(HOOK)], input="not-json", text=True,
+            capture_output=True, check=True,
+            env=dict(os.environ, PLUGIN_DATA=str(ROOT / ".hook-test-state")),
+        )
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_missing_shell_command_fails_closed(self):
+        result = json.loads(self.run_hook({"hook_event_name": "PreToolUse", "tool_input": {}}))
+        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+
 
 if __name__ == "__main__":
     unittest.main()
