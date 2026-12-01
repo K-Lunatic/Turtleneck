@@ -11,7 +11,7 @@ const MUTATING_COMMAND = /\btls-(?:course-update|section-update|activity-control
 
 function readInput() {
   try { return JSON.parse(fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, '')); }
-  catch (_) { return {}; }
+  catch (_) { return null; }
 }
 
 function commandText(input) {
@@ -35,10 +35,18 @@ function deny(reason) {
 }
 
 const input = readInput();
+if (!input || typeof input !== 'object') {
+  process.stdout.write(deny('터틀넥 훅 입력을 확인하지 못해 명령을 실행하지 않았어요. 다시 시도해 주세요.'));
+  process.exit(0);
+}
 const event = input.hook_event_name || input.hookEventName || '';
 
 if (event === 'PreToolUse') {
   const command = commandText(input);
+  if (!command) {
+    process.stdout.write(deny('터틀넥 훅이 실행 명령을 확인하지 못해 실행을 막았어요.'));
+    process.exit(0);
+  }
   if (command && SECRET_ARG.test(command)) {
     process.stdout.write(deny('터틀넥 규칙: 비밀번호·쿠키·세션·토큰을 명령 인자로 전달하지 않습니다. 연결 화면과 보호 저장소를 사용하세요.'));
     process.exit(0);
