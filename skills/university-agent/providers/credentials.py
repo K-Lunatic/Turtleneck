@@ -26,6 +26,11 @@ DEFAULT_SITE = "tls.kku.ac.kr"
 DEFAULT_ALIAS = "default"
 
 _KEYCHAIN_INTERACTION_LOCK = threading.RLock()
+# Secrets are kept only for the lifetime of this process.  This is not a
+# replacement for the OS store; it prevents one sync from reopening the same
+# Keychain item through several provider/code paths.
+_PROCESS_SECRET_CACHE: dict[tuple[str, str], str] = {}
+_PROCESS_SECRET_CACHE_LOCK = threading.RLock()
 
 
 CredentialInputRequired = FormUnavailable
@@ -33,6 +38,12 @@ CredentialInputRequired = FormUnavailable
 
 class ProtectedStoreAccessError(OSError):
     """The OS secret store exists but denied this process access."""
+
+
+def clear_process_secret_cache() -> None:
+    """Forget only in-memory secret copies; the OS store is untouched."""
+    with _PROCESS_SECRET_CACHE_LOCK:
+        _PROCESS_SECRET_CACHE.clear()
 
 
 def site_key(base_url: str | None = None) -> str:
@@ -98,6 +109,11 @@ def _keychain_interaction(security, allowed: bool):
 
 
 def _read_keychain_secret(service: str, account: str) -> str:
+    cache_key = (service, account)
+    with _PROCESS_SECRET_CACHE_LOCK:
+        cached = _PROCESS_SECRET_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
     if sys.platform == "darwin":
         try:
             security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
@@ -126,6 +142,8 @@ def _read_keychain_secret(service: str, account: str) -> str:
                     secret = ctypes.string_at(data, length.value).decode("utf-8")
                     if not secret:
                         raise ValueError("보호 저장소 항목이 비어 있어요.")
+                    with _PROCESS_SECRET_CACHE_LOCK:
+                        _PROCESS_SECRET_CACHE[cache_key] = secret
                     return secret
                 finally:
                     security.SecKeychainItemFreeContent(None, data)
@@ -157,6 +175,8 @@ def _read_keychain_secret(service: str, account: str) -> str:
                             secret = ctypes.string_at(data, length.value).decode("utf-8")
                             if not secret:
                                 raise ValueError("보호 저장소 항목이 비어 있어요.")
+                            with _PROCESS_SECRET_CACHE_LOCK:
+                                _PROCESS_SECRET_CACHE[cache_key] = secret
                             return secret
                         finally:
                             security.SecKeychainItemFreeContent(None, data)
@@ -187,6 +207,8 @@ def _read_keychain_secret(service: str, account: str) -> str:
     secret = result.stdout.rstrip("\n")
     if not secret:
         raise ValueError("보호 저장소 항목이 비어 있어요.")
+    with _PROCESS_SECRET_CACHE_LOCK:
+        _PROCESS_SECRET_CACHE[cache_key] = secret
     return secret
 
 
@@ -252,6 +274,8 @@ def _trust_current_executable(security, foundation, item) -> bool:
 
 def _delete_keychain_secret(service: str, account: str) -> None:
     """Delete one secret without spawning a second macOS security client."""
+    with _PROCESS_SECRET_CACHE_LOCK:
+        _PROCESS_SECRET_CACHE.pop((service, account), None)
     if sys.platform == "darwin":
         security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
         security.SecKeychainFindGenericPassword.argtypes = [
@@ -301,6 +325,10 @@ def _delete_keychain_secret(service: str, account: str) -> None:
 
 def _save_keychain_secret(service: str, account: str, secret: str) -> None:
     """Write a Keychain value without putting the secret in the process argv."""
+    cache_key = (service, account)
+    with _PROCESS_SECRET_CACHE_LOCK:
+        if _PROCESS_SECRET_CACHE.get(cache_key) == secret:
+            return
     if sys.platform == "darwin":
         security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
         security.SecKeychainAddGenericPassword.argtypes = [
@@ -380,6 +408,8 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
         # Keychain approval sheet during one registration/session refresh.
         # Login was verified by Moodle before this function is called; the next
         # normal load remains the authoritative persistence check.
+        with _PROCESS_SECRET_CACHE_LOCK:
+            _PROCESS_SECRET_CACHE[cache_key] = secret
         return
     subprocess.run(
         ("/usr/bin/security", "add-generic-password", "-U", "-s", service,
@@ -389,6 +419,8 @@ def _save_keychain_secret(service: str, account: str, secret: str) -> None:
     )
     if _read_keychain_secret(service, account) != secret:
         raise OSError("Keychain write verification failed")
+    with _PROCESS_SECRET_CACHE_LOCK:
+        _PROCESS_SECRET_CACHE[cache_key] = secret
 
 
 def _read_accounts(path: Path) -> tuple[str, dict[str, dict[str, str]], bool]:
