@@ -70,7 +70,7 @@ jobs:
               modules="test_academic_alerts test_academic_status test_analysis_records test_connection test_everytime_connect test_native_backend test_setup test_sync_policy test_sync_safety test_tls_backup_download test_tls_data test_tls_login test_tls_optimization test_update"
               ;;
             assignments)
-              modules="test_assignment_draft test_assignment_selection test_assignment_submission test_learner_profile test_notice_storage_optimization test_project test_resource_responses test_resource_targeting test_secret_boundary test_source_library test_gradkuya test_presentation test_companion test_private_files test_profile_accounts"
+              modules="test_assignment_draft test_assignment_selection test_assignment_submission test_learner_profile test_notice_storage_optimization test_project test_resource_responses test_resource_targeting test_secret_boundary test_source_library test_gradkuya test_presentation test_companion test_private_files test_profile_accounts test_host_hook"
               ;;
             moodle)
               modules="test_assemble_moodle_backup test_autonomous_course_policy test_autonomous_course_watch test_autonomous_courses test_control_tls_activities test_control_tls_quiz_questions test_document_export test_inspect_tls_activity_forms test_install_turtleneck test_moodle_xml test_rebuild_moodle_backup test_restore_moodle_backup test_update_autonomous_course test_update_autonomous_section test_validate_moodle_backup test_canvas_provider test_moodle_migration test_moodle_portability test_moodle_site_modules test_moodle_teaching"
