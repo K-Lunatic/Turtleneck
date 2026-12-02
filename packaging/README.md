@@ -19,9 +19,17 @@ dist/turtleneck/turtleneck companion
 # 시험지·점수 대시보드만 열기
 dist/turtleneck/turtleneck companion --dashboard
 
+# 메뉴바가 아닌 독립 데스크톱 창으로 열기
+dist/turtleneck/turtleneck companion --app
+
 # macOS 메뉴 바 앱으로 실행하려면
 pyinstaller packaging/companion.spec --noconfirm --clean
 open "dist/Turtleneck Companion.app"
+
+# 독립 데스크톱 앱 번들(macOS)
+pyinstaller packaging/companion_app.spec --noconfirm --clean \
+  --distpath dist/app --workpath build/app
+open "dist/app/Turtleneck.app"
 
 # Windows 알림 영역 앱으로 실행하려면
 pyinstaller packaging/companion.spec --noconfirm --clean
@@ -32,9 +40,10 @@ dist/turtleneck/turtleneck companion --install-startup
 dist/turtleneck/turtleneck companion --uninstall-startup
 ```
 
-The public release workflow runs the same companion build on macOS and Windows.
-macOS places it in a menu bar app bundle and Windows places it in a notification-area
-executable; both expose the same local dashboard, profile summary and login flow.
+The public release workflow builds both the optional menu-bar/notification-area
+companion and a normal desktop-window app. macOS places them in separate app
+bundles; Windows exposes separate GUI executables. Both expose the same local
+dashboard, profile summary and login flow.
 It does
 not call the network, school login, or a real account during packaging tests.
 

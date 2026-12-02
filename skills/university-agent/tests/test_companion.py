@@ -105,6 +105,20 @@ class CompanionTests(unittest.TestCase):
         self.assertNotIn('--status', command)
         self.assertEqual(launch.call_args.kwargs['stdout'], companion.subprocess.DEVNULL)
 
+    def test_app_mode_starts_the_standalone_window_flow(self):
+        with patch.object(companion, 'run_app', return_value=0) as run_app:
+            self.assertEqual(companion.main(['--app']), 0)
+        run_app.assert_called_once_with()
+
+    def test_standalone_frozen_app_defaults_to_window_mode(self):
+        with patch.object(companion, 'run_app', return_value=0) as run_app, \
+             patch.object(companion, 'run_tray') as run_tray, \
+             patch.object(companion.sys, 'frozen', True, create=True), \
+             patch.object(companion.sys, 'executable', '/tmp/turtleneck-app'):
+            self.assertEqual(companion.main([]), 0)
+        run_app.assert_called_once_with()
+        run_tray.assert_not_called()
+
     def test_watch_command_reuses_academic_watcher(self):
         command = companion._watch_command()
         self.assertTrue(command[-3:].count('--once') == 1)
