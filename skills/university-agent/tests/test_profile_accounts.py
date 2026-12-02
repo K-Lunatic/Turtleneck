@@ -125,7 +125,7 @@ class ProfileAccountTests(unittest.TestCase):
                  patch.object(credentials, "_read_keychain_secret", side_effect=credentials.ProtectedStoreAccessError("denied")) as read:
                 with self.assertRaises(credentials.ProtectedStoreAccessError):
                     credentials.load_session("student")
-            read.assert_called_once_with("university-agent/tls-session", "default")
+            read.assert_called_once_with("university-agent/tls", "default")
 
     @unittest.skipIf(os.name == "nt", "macOS Keychain linking case")
     def test_explicit_cross_site_link_reuses_only_the_source_secret(self):

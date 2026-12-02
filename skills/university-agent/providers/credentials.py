@@ -24,6 +24,7 @@ CONFIG_PATH = Path.home() / ".university-agent" / "tls-account.json"
 SESSION_PATH = CONFIG_PATH.with_name("tls-session.json")
 DEFAULT_SITE = "tls.kku.ac.kr"
 DEFAULT_ALIAS = "default"
+_CREDENTIAL_BUNDLE_KIND = "turtleneck-credential-bundle-v1"
 
 _KEYCHAIN_INTERACTION_LOCK = threading.RLock()
 # Secrets are kept only for the lifetime of this process.  This is not a
@@ -672,7 +673,9 @@ def _load_secret(alias: str | None, site: str, seen: set[tuple[str, str]] | None
     last_error = None
     for key in accounts:
         try:
-            return username, _read_keychain_secret(_credential_service(site), key)
+            secret = _read_keychain_secret(_credential_service(site), key)
+            bundle = _credential_bundle(secret)
+            return username, bundle["password"] if bundle else secret
         except (subprocess.SubprocessError, ValueError) as error:
             last_error = error
     if last_error:
@@ -750,6 +753,30 @@ def _cookie_jar(payload: str, username: str) -> CookieJar:
     return jar
 
 
+def _credential_bundle(secret: str) -> dict[str, str] | None:
+    """Decode the combined Keychain value used by newly saved sessions."""
+    try:
+        value = json.loads(secret)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(value, dict) or value.get("kind") != _CREDENTIAL_BUNDLE_KIND:
+        return None
+    password = value.get("password")
+    session = value.get("session")
+    if not isinstance(password, str) or not password:
+        raise ValueError("보호 저장소의 학교 비밀번호 형식이 올바르지 않아요.")
+    if session is not None and not isinstance(session, str):
+        raise ValueError("보호 저장소의 학교 세션 형식이 올바르지 않아요.")
+    return {"password": password, "session": session or ""}
+
+
+def _make_credential_bundle(password: str, session: str = "") -> str:
+    if not password:
+        raise ValueError("보호 저장소에 빈 비밀번호를 저장할 수 없어요.")
+    return json.dumps({"kind": _CREDENTIAL_BUNDLE_KIND, "password": password,
+                       "session": session or ""}, ensure_ascii=False, separators=(",", ":"))
+
+
 def _read_sessions(path: Path) -> tuple[str, dict[str, dict[str, str]]]:
     if not path.exists():
         return DEFAULT_ALIAS, {}
@@ -777,9 +804,19 @@ def save_session(username: str, cookies: CookieJar, alias: str | None = None, si
         atomic_write_text(path, json.dumps({"activeAlias": alias, "profiles": profiles}) + "\n")
         return
     try:
+        # New sessions share the already-authorized credential item. This
+        # avoids a second Keychain item/approval while keeping the legacy
+        # session service readable for existing installations.
+        existing = _read_keychain_secret(_credential_service(site), alias)
+        bundle = _credential_bundle(existing) or {"password": existing, "session": ""}
+        _save_keychain_secret(_credential_service(site), alias,
+                              _make_credential_bundle(bundle["password"], payload))
+    except ProtectedStoreAccessError:
+        raise
+    except (FileNotFoundError, OSError, ValueError, IndexError, KeyError, subprocess.SubprocessError) as error:
+        # Direct legacy callers may have no password item. Keep compatibility
+        # without weakening the protected-store boundary.
         _save_keychain_secret(_session_service(site), alias, payload)
-    except (FileNotFoundError, subprocess.SubprocessError) as error:
-        raise RuntimeError("운영체제 보안 저장소를 사용할 수 없어 학교 세션을 저장하지 못했어요.") from error
     profiles[alias] = {"username": username}
     atomic_write_text(path, json.dumps({"activeAlias": alias, "profiles": profiles}) + "\n")
 
@@ -804,22 +841,36 @@ def load_session(username: str, alias: str | None = None, site: str = DEFAULT_SI
         if legacy:
             accounts.append(username)
         last_error = None
+        payload = None
         for key in accounts:
             try:
-                payload = _read_keychain_secret(_session_service(site), key)
-                break
+                credential_secret = _read_keychain_secret(_credential_service(site), key)
+                bundle = _credential_bundle(credential_secret)
+                if bundle and bundle.get("session"):
+                    payload = bundle["session"]
+                    break
+                last_error = ValueError("combined session is not present")
             except ProtectedStoreAccessError:
                 raise
-            except OSError:
+            except OSError as error:
                 # An OS-level denial is not evidence that the legacy account
                 # key is missing. Trying the second key can show the same
                 # Keychain approval prompt again during one login attempt.
                 # Only a normal missing/empty item may use the legacy fallback.
-                raise
-            except (ValueError, subprocess.SubprocessError) as error:
                 last_error = error
-        else:
-            raise last_error or ValueError("저장된 학교 세션을 읽지 못했어요.")
+            except (ValueError, KeyError, subprocess.SubprocessError) as error:
+                last_error = error
+        if not payload:
+            for key in accounts:
+                try:
+                    payload = _read_keychain_secret(_session_service(site), key)
+                    break
+                except ProtectedStoreAccessError:
+                    raise
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                    last_error = error
+            if not payload:
+                raise last_error or ValueError("저장된 학교 세션을 읽지 못했어요.")
     return _cookie_jar(payload, username)
 
 
@@ -843,8 +894,21 @@ def clear_session(username: str, alias: str | None = None, site: str = DEFAULT_S
     profiles = state.get("profiles") if isinstance(state.get("profiles"), dict) else {}
     selected = normalize_alias(alias or state.get("activeAlias") or DEFAULT_ALIAS)
     if os.name != "nt" and remove_secret:
-        for key in ({selected, username} if not profiles else {selected}):
-            _delete_keychain_secret(_session_service(site), key)
+        removed_from_bundle = False
+        try:
+            credential_secret = _read_keychain_secret(_credential_service(site), selected)
+            bundle = _credential_bundle(credential_secret)
+            if bundle:
+                _save_keychain_secret(_credential_service(site), selected,
+                                      _make_credential_bundle(bundle["password"]))
+                removed_from_bundle = True
+        except ProtectedStoreAccessError:
+            raise
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        if not removed_from_bundle:
+            for key in ({selected, username} if not profiles else {selected}):
+                _delete_keychain_secret(_session_service(site), key)
     if profiles and selected in profiles:
         profiles.pop(selected, None)
         if profiles:

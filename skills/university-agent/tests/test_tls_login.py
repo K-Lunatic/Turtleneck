@@ -66,6 +66,36 @@ class TlsLoginTests(unittest.TestCase):
                 restored = credentials.load_session('student')
             self.assertEqual(next(iter(restored)).value, 'fixture-cookie')
 
+    def test_new_session_is_combined_with_password_secret(self):
+        jar = CookieJar()
+        jar.set_cookie(Cookie(version=0, name='MoodleSession', value='combined-cookie',
+                              port=None, port_specified=False, domain='tls.example',
+                              domain_specified=True, domain_initial_dot=False, path='/',
+                              path_specified=True, secure=True, expires=None, discard=True,
+                              comment=None, comment_url=None, rest={}, rfc2109=False))
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / 'tls-account.json'
+            marker = Path(folder) / 'tls-session.json'
+            store = {}
+
+            def write(service, account, secret):
+                store[(service, account)] = secret
+
+            def read(service, account):
+                return store[(service, account)]
+
+            with patch.object(credentials, 'CONFIG_PATH', config), \
+                 patch.object(credentials, 'SESSION_PATH', marker), \
+                 patch.object(credentials, '_save_keychain_secret', side_effect=write), \
+                 patch.object(credentials, '_read_keychain_secret', side_effect=read):
+                credentials.save('student', 'secret')
+                credentials.save_session('student', jar)
+                self.assertEqual(credentials.load(), ('student', 'secret'))
+                restored = credentials.load_session('student')
+            self.assertIn((credentials.SERVICE, 'default'), store)
+            self.assertNotIn((credentials.SESSION_SERVICE, 'default'), store)
+            self.assertEqual(next(iter(restored)).value, 'combined-cookie')
+
     def test_cookie_alone_is_not_reported_as_a_successful_login(self):
         session = MoodleSession('https://tls.example')
         session.cookies = [SimpleNamespace(name='MoodleSession')]
