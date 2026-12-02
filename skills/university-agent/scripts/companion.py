@@ -489,9 +489,9 @@ def _build_tray_icon(image_module, draw_module):
 
 
 def _open_setup() -> None:
-    # Let setup_turtleneck decide whether a login form is needed; --status alone
-    # can never reach the form from the companion menu.
-    command = _setup_command() + ["--only", "tls"]
+    # This is an explicit user action, so it may repair a stale Keychain ACL.
+    # Background sync never uses this reconnect path.
+    command = _setup_command() + ["--run", "--only", "tls", "--reconnect"]
     options = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     if os.name == "nt":
         options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)

@@ -112,20 +112,22 @@ def status() -> dict:
             'hosts': host_guidance(host_preference())}
 
 
-def prepare(only: str | None = None) -> int:
+def prepare(only: str | None = None, reconnect: bool = False) -> int:
     # This function runs only in the user's private console, not a captured host PTY.
     current = status()
     failed = False
     for service, label in (('tls', '학교 자료'), ('everytime', '에타 시간표와 강의평')):
         if only and only != service:
             continue
-        if current[service]['status'] == 'READY':
+        if current[service]['status'] == 'READY' and not (reconnect and service == 'tls'):
             print(f'{label}는 이미 준비됐어요. 다시 로그인하지 않을게요.', flush=True)
             continue
         print(f'{label}를 준비할게요.', flush=True)
         try:
             if service == 'tls':
-                result = subprocess.run([sys.executable, str(ROOT / 'scripts/sync_tls.py'), '--ensure', '--metadata-only'])
+                command = [sys.executable, str(ROOT / 'scripts/sync_tls.py'), '--metadata-only']
+                command.append('--reconnect' if reconnect else '--ensure')
+                result = subprocess.run(command)
                 ready = result.returncode == 0 and status()['tls']['status'] == 'READY'
             else:
                 from session_store import load
@@ -159,6 +161,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--status', action='store_true', help='비밀값 없이 준비 상태만 확인')
     mode.add_argument('--run', action='store_true', help='사용자의 별도 터미널에서 직접 설정')
+    mode.add_argument('--reconnect', action='store_true', help='TLS 보호 저장소 권한을 명시적으로 다시 연결')
     mode.add_argument('--watch-install', action='store_true', help='6시간마다 학교 자료를 확인하도록 등록')
     mode.add_argument('--watch-uninstall', action='store_true', help='학교 자료 자동 확인 해제')
     mode.add_argument('--companion-decline', action='store_true', help='선택형 보조 앱 권유를 이 기기에서 다시 표시하지 않음')
@@ -193,7 +196,7 @@ def main() -> int:
                           'message': '보조 앱은 설치하지 않기로 저장했어요. 핵심 기능은 계속 사용할 수 있어요.'}, ensure_ascii=False))
         return 0
     if args.run:
-        result = prepare(args.only)
+        result = prepare(args.only, reconnect=args.reconnect)
         return result
     current = status()
     print(json.dumps(redact_output(current), ensure_ascii=False))
@@ -206,6 +209,8 @@ def main() -> int:
     command = [sys.executable, str(Path(__file__).resolve()), '--run']
     if args.only:
         command += ['--only', args.only]
+    if args.reconnect:
+        command.append('--reconnect')
     try:
         open_connection_terminal(command)
     except (OSError, subprocess.SubprocessError, SystemExit):

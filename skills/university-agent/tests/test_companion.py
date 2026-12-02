@@ -101,7 +101,7 @@ class CompanionTests(unittest.TestCase):
         with patch.object(companion.subprocess, 'Popen') as launch:
             companion._open_setup()
         command = launch.call_args.args[0]
-        self.assertEqual(command[-2:], ['--only', 'tls'])
+        self.assertEqual(command[-4:], ['--run', '--only', 'tls', '--reconnect'])
         self.assertNotIn('--status', command)
         self.assertEqual(launch.call_args.kwargs['stdout'], companion.subprocess.DEVNULL)
 

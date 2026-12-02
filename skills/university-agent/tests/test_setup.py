@@ -101,6 +101,15 @@ class SetupTests(unittest.TestCase):
                 setup.main()
             self.assertEqual(launch.call_count, 1)
 
+    def test_explicit_reconnect_ignores_ready_marker_and_reaches_tls_repair(self):
+        ready = {'tls': {'status': 'READY'}, 'everytime': {'status': 'READY'}}
+        with patch.object(setup, 'status', return_value=ready), \
+             patch.object(setup.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run, \
+             redirect_stdout(io.StringIO()):
+            self.assertEqual(setup.prepare('tls', reconnect=True), 0)
+        self.assertIn('--reconnect', run.call_args.args[0])
+        self.assertIn('--metadata-only', run.call_args.args[0])
+
     def test_companion_decline_is_local_and_does_not_block_core_setup(self):
         with tempfile.TemporaryDirectory() as folder:
             marker = Path(folder) / 'companion.json'
