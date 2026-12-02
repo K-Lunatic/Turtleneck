@@ -63,6 +63,26 @@ class HostHookTests(unittest.TestCase):
         result = json.loads(self.run_hook({"hook_event_name": "PreToolUse", "tool_input": {}}))
         self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_study_hook_denies_visual_question_without_asset(self):
+        event = ROOT / '.hook-test-study.json'
+        event.write_text(json.dumps({'questions': [{'question': '다음 그래프를 보고 고르세요.', 'images': []}]}), encoding='utf-8')
+        self.addCleanup(lambda: event.unlink(missing_ok=True))
+        result = json.loads(self.run_hook({
+            'hook_event_name': 'PreToolUse',
+            'tool_input': {'command': f'python3 scripts/run_agent.py study --event-file "{event}"'},
+        }))
+        self.assertEqual(result['hookSpecificOutput']['permissionDecision'], 'deny')
+
+    def test_study_hook_allows_question_with_local_asset_reference(self):
+        event = ROOT / '.hook-test-study.json'
+        event.write_text(json.dumps({'questions': [{'question': '다음 그래프를 보고 고르세요.',
+                                                    'images': [{'path': '/tmp/figure.png', 'source': 'generated'}]}]}), encoding='utf-8')
+        self.addCleanup(lambda: event.unlink(missing_ok=True))
+        self.assertEqual(self.run_hook({
+            'hook_event_name': 'PreToolUse',
+            'tool_input': {'command': f'python3 scripts/run_agent.py study --event-file "{event}"'},
+        }), '')
+
 
 if __name__ == "__main__":
     unittest.main()
