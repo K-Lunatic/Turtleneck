@@ -6,6 +6,13 @@
 
 ## 2026-11-30 목표 단계 체크포인트
 
+> **2026-12-02 macOS 무설치 번들 smoke 확인**: 개발용 Apple Silicon macOS에서 PyInstaller로
+> 본체 `dist/turtleneck`와 메뉴바 보조 앱 `dist/companion/Turtleneck Companion.app`을
+> 다시 만들었다. 임시 HOME과 Python·Git이 없는 제한 PATH에서 본체의 `--version`, `install`,
+> `companion --status`가 실행됐고 설치 점검은 `CHECKED`, 번들 런타임은 `true`로 확인됐다.
+> 이는 개발 Mac의 번들 실행 확인이지, 깨끗한 개인 기기 설치·알림 영역·코드 서명·Windows
+> 실기기 검증을 대신하지 않는다. 생성된 `dist/` 산출물은 저장소에 커밋하지 않는다.
+
 > **2026-12-02 문제 이미지 강제 훅 보강**: 문제 생성·시험지 저장 직전에 호스트 훅이 이벤트 파일을
 > 읽어 그래프·도표·화면 등 시각 문항의 이미지 누락과 외부 URL 이미지를 거부한다. Python 검증도
 > `requiresImage`, 시각 표현, 이미지 출처(`material`·`generated`·`web`·`user`)와 로컬 파일을
