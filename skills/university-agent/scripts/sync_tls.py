@@ -330,13 +330,21 @@ def _login_with_retries_unlocked(base_url: str, requested_username: str | None =
                 # now so the next process can resume without asking for the
                 # password again; the credential provider keeps this in the
                 # same protected item as the password on new installations.
-                save_session(candidate_username, candidate_session.cookies, selected_alias, site)
+                session_saved = True
+                try:
+                    save_session(candidate_username, candidate_session.cookies, selected_alias, site)
+                except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                    # The password was already verified and safely stored. Do
+                    # not make the user re-enter it just because the optional
+                    # short-lived cookie could not be persisted; the next run
+                    # can authenticate non-interactively with the password.
+                    session_saved = False
             except LoginError:
                 return '학교 로그인에 실패했어요. 아이디와 비밀번호를 다시 확인해 주세요.'
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
                 return '로그인은 확인했지만 보호 저장소에 안전하게 등록하지 못했어요. 다시 시도해 주세요.'
             candidate_session.profile_alias = selected_alias
-            verified['result'] = (candidate_username, candidate_session, selected_alias)
+            verified['result'] = (candidate_username, candidate_session, selected_alias, session_saved)
             return None
 
         if stored_only:
@@ -355,8 +363,11 @@ def _login_with_retries_unlocked(base_url: str, requested_username: str | None =
             resolve_options = {'force_input': input_mode, 'site': site, 'submit_check': verify_form}
             username, password = resolve(requested_username, **resolve_options)
             if verified.get('result'):
-                username, session, profile_alias = verified['result']
-                print("학교 로그인과 보호 저장소 등록을 확인했어요.", flush=True)
+                username, session, profile_alias, session_saved = verified['result']
+                if session_saved:
+                    print("학교 로그인과 보호 저장소 등록을 확인했어요.", flush=True)
+                else:
+                    print("학교 로그인과 비밀번호 등록은 확인했어요. 세션 저장은 못 했지만 다음 실행에서 자동으로 다시 연결할게요.", flush=True)
                 return username, session
             profile_alias = load_active_alias(site)
         print(f"학교 로그인을 확인 중이에요… ({attempt}/{total_attempts})", flush=True)

@@ -220,6 +220,32 @@ class TlsLoginTests(unittest.TestCase):
         save.assert_called_once_with('student', 'secret', 'default', 'tls.example')
         save_session.assert_called_once()
 
+    def test_verified_form_does_not_reask_when_only_session_save_fails(self):
+        class Session:
+            cookies = object()
+
+            def __init__(self, _base_url):
+                pass
+
+            def login(self, _username, _password):
+                pass
+
+        def resolve_with_verification(*_args, submit_check, **_kwargs):
+            self.assertIsNone(submit_check({'alias': 'default', 'username': 'student', 'password': 'secret'}))
+            return 'student', 'secret'
+
+        output = io.StringIO()
+        with patch.object(sync_tls, 'resolve', side_effect=resolve_with_verification), \
+             patch.object(sync_tls, 'MoodleSession', Session), \
+             patch.object(sync_tls, 'save'), \
+             patch.object(sync_tls, 'save_session', side_effect=OSError('session ACL')), \
+             redirect_stdout(output):
+            username, _session = sync_tls._login_with_retries('https://tls.example', force_input=True)
+
+        self.assertEqual(username, 'student')
+        self.assertIn('비밀번호 등록은 확인했어요', output.getvalue())
+        self.assertNotIn('다시 입력', output.getvalue())
+
     def test_valid_saved_session_skips_password_form(self):
         session = object()
         with patch.object(sync_tls, 'resume_saved_session', return_value=('student', session)), \
