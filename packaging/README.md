@@ -26,6 +26,10 @@ open "dist/Turtleneck Companion.app"
 # Windows 알림 영역 앱으로 실행하려면
 pyinstaller packaging/companion.spec --noconfirm --clean
 dist/companion/turtleneck-companion.exe
+
+# 로그인 시 자동 시작(선택)
+dist/turtleneck/turtleneck companion --install-startup
+dist/turtleneck/turtleneck companion --uninstall-startup
 ```
 
 The public release workflow runs the same companion build on macOS and Windows.
@@ -55,3 +59,7 @@ The companion is optional. It reads profile markers, local file counts and saved
 summary fields only; it does not display passwords, cookies, session values or exam
 question bodies. Its dashboard is loopback-only and uses a per-run access token. The
 academic skill remains usable if the companion is not installed.
+
+Notifications and login-at-startup are opt-in. Their settings are stored in the local
+companion marker, separate from credentials and session data. The startup registration
+uses the current user's macOS LaunchAgent or Windows Run key; it never requires administrator access.

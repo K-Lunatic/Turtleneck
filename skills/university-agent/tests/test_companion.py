@@ -3,6 +3,8 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import plistlib
+import types
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
@@ -14,6 +16,61 @@ from scripts import companion
 
 
 class CompanionTests(unittest.TestCase):
+    def test_preferences_are_local_and_persist_without_secrets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'companion.json'
+            with patch.object(companion, 'STATE_PATH', path):
+                self.assertFalse(companion.notifications_enabled())
+                self.assertFalse(companion.startup_enabled())
+                self.assertTrue(companion.set_notifications_enabled(True))
+                self.assertTrue(companion.notifications_enabled())
+                self.assertNotIn('password', path.read_text(encoding='utf-8'))
+
+    def test_macos_startup_writes_and_removes_launch_agent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'org.k-lunatic.turtleneck-companion.plist'
+            with patch.object(companion, '_startup_plist_path', return_value=path), \
+                 patch.object(companion.sys, 'platform', 'darwin'), \
+                 patch.object(companion.subprocess, 'run') as run:
+                self.assertIn('자동으로 시작', companion.install_startup())
+                payload = plistlib.loads(path.read_bytes())
+                self.assertTrue(payload['RunAtLoad'])
+                self.assertTrue(companion.startup_enabled())
+                self.assertIn('자동 시작을 해제', companion.uninstall_startup())
+                self.assertFalse(path.exists())
+            self.assertGreaterEqual(run.call_count, 2)
+
+    def test_windows_startup_uses_current_user_run_key(self):
+        values = {}
+
+        class FakeKey:
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+
+        def open_key(*_args, **_kwargs):
+            return FakeKey()
+
+        fake_winreg = types.SimpleNamespace(
+            HKEY_CURRENT_USER=object(),
+            KEY_SET_VALUE=1,
+            REG_SZ=1,
+            OpenKey=open_key,
+            SetValueEx=lambda _key, name, _reserved, _kind, value: values.__setitem__(name, value),
+            DeleteValue=lambda _key, name: values.pop(name),
+        )
+        with tempfile.TemporaryDirectory() as folder, \
+             patch.object(companion, 'STATE_PATH', Path(folder) / 'companion.json'), \
+             patch.object(companion.os, 'name', 'nt'), \
+             patch.object(companion.sys, 'platform', 'win32'), \
+             patch.dict(sys.modules, {'winreg': fake_winreg}):
+            self.assertIn('자동으로 시작', companion.install_startup())
+            self.assertIn(companion.STARTUP_TASK_NAME, values)
+            self.assertTrue(companion.startup_enabled())
+            self.assertIn('자동 시작을 해제', companion.uninstall_startup())
+            self.assertNotIn(companion.STARTUP_TASK_NAME, values)
+
     def test_tray_icon_is_a_small_monochrome_line_mark(self):
         class FakeImage:
             mode = 'RGBA'

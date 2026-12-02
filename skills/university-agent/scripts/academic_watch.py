@@ -31,6 +31,7 @@ MORNING_HOUR = 7
 MORNING_MINUTE = 0
 TASK_NAME = "Turtleneck Academic Watch"
 PLIST_NAME = "com.k-lunatic.turtleneck-watch.plist"
+COMPANION_STATE_PATH = Path.home() / ".university-agent" / "companion.json"
 LOCK_NAME = "academic-watch.lock"
 MIN_SCHEDULE_INTERVAL = 5 * 60 * 60
 SCHEDULE_JITTER_SECONDS = 15 * 60
@@ -51,6 +52,12 @@ def paths() -> tuple[Path, str]:
 
 def notify(message: str) -> None:
     """Best-effort native notification; the DB remains the source of truth."""
+    try:
+        state = json.loads(COMPANION_STATE_PATH.read_text(encoding="utf-8"))
+        if state.get("status") == "INSTALLED" and not state.get("notifications", False):
+            return
+    except (OSError, ValueError, TypeError):
+        pass
     title = "터틀넥"
     body = message.replace("\n", " ")[:240]
     try:
