@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 import urllib.error
 import urllib.request
@@ -45,11 +47,52 @@ INSTALLERS = {
 
 
 def detect() -> dict:
+    python_command = next((name for name in ('python3', 'python', 'py') if shutil.which(name)), None)
+    git_command = shutil.which('git')
+    agents = {}
+    for name, item in INSTALLERS.items():
+        path = shutil.which(item['command'])
+        version = None
+        if path:
+            version = _version(item['command'])
+        agents[name] = {'installed': bool(path), 'path': path, 'version': version}
     return {
-        'python': bool(shutil.which('python3') or shutil.which('python') or shutil.which('py')),
-        'agents': {name: {'installed': bool(shutil.which(item['command']))}
-                   for name, item in INSTALLERS.items()},
+        'platform': platform.system().lower(),
+        'architecture': platform.machine().lower(),
+        'python': bool(python_command),
+        'pythonCommand': python_command,
+        'pythonVersion': _version(python_command) if python_command else None,
+        'git': bool(git_command),
+        'gitPath': git_command,
+        'agents': agents,
+        'bundleRuntime': bool(getattr(sys, 'frozen', False)),
     }
+
+
+def _version(command: str | None) -> str | None:
+    """Read only a short executable version; never invokes a shell or reads secrets."""
+    if not command:
+        return None
+    try:
+        result = subprocess.run([command, '--version'], capture_output=True, text=True,
+                                timeout=5, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    line = next((item.strip() for item in (result.stdout or result.stderr).splitlines() if item.strip()), None)
+    return line[:160] if line else None
+
+
+def _next_steps(state: dict) -> list[str]:
+    """Return platform-specific, non-secret actions for a first-time user."""
+    installed = [name for name, item in state['agents'].items() if item['installed']]
+    if installed:
+        return ['사용할 AI 실행 환경을 고른 뒤 --apply를 실행하세요.']
+    if state.get('bundleRuntime'):
+        return ['Codex CLI 또는 Claude Code CLI를 설치·로그인한 뒤 --apply를 실행하세요.']
+    if not state.get('python'):
+        return ['GitHub Release에서 Python이 포함된 무설치 번들을 내려받아 실행하세요.',
+                '대화형 사용에는 Codex CLI 또는 Claude Code CLI도 별도로 설치·로그인해야 해요.']
+    return ['Codex CLI 또는 Claude Code CLI를 설치·로그인한 뒤 --apply를 실행하세요.']
 
 
 def _run(command: list[str]) -> tuple[bool, str]:
@@ -172,6 +215,7 @@ def main(argv=None) -> int:
     selected = args.agent or [name for name, item in state['agents'].items() if item['installed']]
     if not args.apply:
         print(json.dumps({'status': 'CHECKED', 'environment': state, 'selected': selected,
+                          'nextSteps': _next_steps(state),
                           'message': '설치를 진행하려면 사용자가 --apply를 선택해야 해요.'}, ensure_ascii=False))
         return 0
     if not selected:

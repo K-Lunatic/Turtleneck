@@ -74,6 +74,22 @@ The no-install desktop bundle can run the local Turtleneck commands without Pyth
 Git. An interactive Codex/Claude Code conversation still requires at least one of those
 official host applications to be installed and signed in separately.
 
+## First-run installer
+
+The frozen executable exposes the same environment check without requiring Python:
+
+```text
+macOS:   ./turtleneck install
+Windows: .\turtleneck.exe install
+등록 승인: ./turtleneck install --apply
+```
+
+The check reports the operating system, architecture, Python and Git availability, and the
+detected AI host executable/version. It never reads credentials and never installs Python or an
+AI host silently. If the bundle is unavailable, use `install-macos.command` or
+`install-windows.ps1`; those wrappers use Python when present and otherwise explain how to get
+the official no-install release.
+
 Notifications and login-at-startup are opt-in. Their settings are stored in the local
 companion marker, separate from credentials and session data. The startup registration
 uses the current user's macOS LaunchAgent or Windows Run key; it never requires administrator access.

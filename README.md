@@ -77,6 +77,8 @@
 [상징 버전별 비교 기준](docs/optimization/VERSION_BENCHMARKS.md)에서 계속 갱신합니다. 최신 실행 결과는
 저장된 [최적화 기록](docs/optimization/README.md)과 GitHub Actions의 `Benchmark Turtleneck` 결과에서
 확인할 수 있습니다.
+LLM을 꼭 필요한 단계에서만 호출하는 기준과 공개 가능한 모듈 경계는
+[LLM 호출·토큰 절약 정책](docs/optimization/LLM_TOKEN_POLICY.md)에 정리했습니다.
 
 서버 부담은 로컬 시간만으로 추정하지 않습니다. 같은 작업을 브라우저와 터틀넥에서 각각 기록해
 요청 수·본문량·리디렉션·실패를 비교하며, 실제 브라우저 기준 HAR가 없을 때는 사용자보다 빠르거나
@@ -187,6 +189,22 @@ Git이 없어도 설치할 수 있습니다. GitHub 저장소의 **Code → Down
 1. [Turtleneck 저장소](https://github.com/K-Lunatic/Turtleneck)에서 **Code → Download ZIP**
 2. 압축 해제 후 `skills/university-agent/scripts/install_turtleneck.py` 실행
 3. 먼저 확인 결과를 보고, 동의할 때만 `--apply` 실행
+
+무설치 번들을 받은 경우에는 Python 없이도 같은 점검·등록 흐름을 사용할 수 있습니다.
+압축을 푼 폴더에서 아래 명령을 실행하면 운영체제, Python·Git 여부, Codex·Claude Code 등
+지원 호스트의 설치 경로와 버전을 먼저 보여줍니다. `--apply`를 붙이기 전에는 설치 명령을
+실행하지 않습니다.
+
+```text
+macOS:   ./turtleneck install
+Windows: .\turtleneck.exe install
+등록 승인: ./turtleneck install --apply
+```
+
+macOS에서는 `packaging/install-macos.command`, Windows에서는
+`packaging/install-windows.ps1`를 첫 실행 안내용으로 사용할 수 있습니다. Python이 없고
+무설치 번들도 없는 경우에는 설치를 억지로 진행하지 않고 공식 Release를 안내합니다.
+AI 호스트의 설치·로그인은 계정 권한을 대신할 수 없으므로 사용자가 공식 절차에서 직접 완료해야 합니다.
 
 Codex·Claude Code·Gemini CLI·Antigravity CLI 자체가 설치되어 있지 않은 경우에는 먼저 사용 가능한 호스트 하나를 설치해야 합니다.
 
