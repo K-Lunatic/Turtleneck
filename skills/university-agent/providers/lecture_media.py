@@ -207,7 +207,15 @@ def download_media(session, plan, target, progress=None):
         if saved:
             completed, written = saved['completed'], saved['bytes']
             if plan['format'] == 'mov' and completed == 0:
-                written = partial.stat().st_size
+                # A process can die after bytes were appended but before the
+                # checkpoint is atomically replaced. Never trust that tail.
+                if partial.stat().st_size > written:
+                    with partial.open('r+b') as stream:
+                        stream.truncate(written)
+                if (not isinstance(saved.get('prefixSha256'), str) or
+                        saved['prefixSha256'] != _sha256_file(partial, written)):
+                    clear_partial()
+                    saved = None
             else:
                 with partial.open('r+b') as stream:
                     stream.truncate(written)
@@ -221,13 +229,18 @@ def download_media(session, plan, target, progress=None):
     # A direct MP4 has one large chunk. Keep that chunk beside the destination so
     # an interrupted transfer can use HTTP Range instead of restarting it.
     if plan['format'] == 'mov' and hasattr(session, 'stream_bytes_to_file'):
+        def save_direct_checkpoint():
+            size = partial.stat().st_size if partial.is_file() else 0
+            digest = _sha256_file(partial, size) if size else hashlib.sha256(b'').hexdigest()
+            manifest_tmp = manifest.with_name(f'.{manifest.name}.{os.getpid()}')
+            manifest_tmp.write_text(json.dumps({'identity': identity, 'completed': 0,
+                                                'bytes': size, 'prefixSha256': digest}, ensure_ascii=False),
+                                    encoding='utf-8')
+            os.replace(manifest_tmp, manifest)
+
         for attempt in range(1, _CHUNK_ATTEMPTS + 1):
             try:
-                existing_bytes = partial.stat().st_size
-                manifest_tmp = manifest.with_name(f'.{manifest.name}.{os.getpid()}')
-                manifest_tmp.write_text(json.dumps({'identity': identity, 'completed': 0,
-                                                    'bytes': existing_bytes}, ensure_ascii=False), encoding='utf-8')
-                os.replace(manifest_tmp, manifest)
+                save_direct_checkpoint()
                 result = session.stream_bytes_to_file(
                     chunks[0], partial, allowed_origin=plan['origin'],
                     max_bytes=256_000_000, resume_existing=True,
@@ -241,8 +254,10 @@ def download_media(session, plan, target, progress=None):
                         raise ValueError('영상 대신 다른 응답이 와서 저장하지 않았어요.')
                     stream.flush()
                     os.fsync(stream.fileno())
+                manifest_tmp = manifest.with_name(f'.{manifest.name}.{os.getpid()}')
                 manifest_tmp.write_text(json.dumps({'identity': identity, 'completed': 1,
-                                                    'bytes': size}, ensure_ascii=False), encoding='utf-8')
+                                                    'bytes': size, 'prefixSha256': _sha256_file(partial, size)},
+                                                   ensure_ascii=False), encoding='utf-8')
                 os.replace(manifest_tmp, manifest)
                 os.replace(partial, target)
                 manifest.unlink(missing_ok=True)
@@ -260,6 +275,7 @@ def download_media(session, plan, target, progress=None):
             except (URLError, TimeoutError):
                 if attempt == _CHUNK_ATTEMPTS:
                     raise
+                save_direct_checkpoint()
             except (DownloadRestricted, ValueError):
                 clear_partial()
                 raise
