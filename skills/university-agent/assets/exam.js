@@ -113,6 +113,34 @@ function loadQuestionImages(q, box) {
       .catch(() => { figure.replaceChildren(node('figcaption', '문항 이미지를 불러오지 못했어요.')); });
   });
 }
+function loadQuestionVisual(q, box) {
+  const visual = q.visual;
+  if (!visual || !['formula', 'table', 'code', 'diagram'].includes(visual.kind)) return;
+  const wrapper = node('div', undefined, 'question-visual');
+  if (visual.kind !== 'diagram') {
+    const pre = node('pre', typeof visual.content === 'string' ? visual.content : JSON.stringify(visual.content, null, 2), 'visual-' + visual.kind);
+    if (visual.language) pre.dataset.language = visual.language;
+    wrapper.append(pre); box.append(wrapper); return;
+  }
+  const content = visual.content;
+  if (!content || !Array.isArray(content.nodes)) return;
+  const svg = document.createElementNS(SVG, 'svg');
+  const width = 760, nodeWidth = 220, nodeHeight = 54, gap = 28;
+  svg.setAttribute('viewBox', `0 0 ${width} ${Math.max(120, content.nodes.length * (nodeHeight + gap) + 20)}`);
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '구조화된 흐름도');
+  const positions = new Map();
+  content.nodes.forEach((item, index) => positions.set(item.id, {x: (width - nodeWidth) / 2, y: 10 + index * (nodeHeight + gap)}));
+  (content.edges || []).forEach(edge => {
+    const from = positions.get(edge.from), to = positions.get(edge.to); if (!from || !to) return;
+    const line = document.createElementNS(SVG, 'line');
+    line.setAttribute('x1', from.x + nodeWidth / 2); line.setAttribute('y1', from.y + nodeHeight);
+    line.setAttribute('x2', to.x + nodeWidth / 2); line.setAttribute('y2', to.y);
+    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2'); svg.append(line);
+    if (edge.label) { const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', from.x + nodeWidth / 2 + 8); label.setAttribute('y', (from.y + nodeHeight + to.y) / 2); label.textContent = edge.label; svg.append(label); }
+  });
+  content.nodes.forEach(item => { const pos = positions.get(item.id); const rect = document.createElementNS(SVG, 'rect'); rect.setAttribute('x', pos.x); rect.setAttribute('y', pos.y); rect.setAttribute('width', nodeWidth); rect.setAttribute('height', nodeHeight); rect.setAttribute('rx', '12'); rect.setAttribute('class', 'diagram-node'); svg.append(rect); const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', pos.x + nodeWidth / 2); label.setAttribute('y', pos.y + 33); label.setAttribute('text-anchor', 'middle'); label.textContent = item.label; svg.append(label); });
+  wrapper.append(svg); box.append(wrapper);
+}
 // A saved choice is an option number or the option text.
 function chosen(q) {
   const text = drafts[q.id] || '';
@@ -334,7 +362,7 @@ function questionItem(q, index, feedback) {
   if (bar) side.append(bar);
   side.append(confusionButton(q)); head.append(side);
   body.append(head, text);
-  const imageBox = node('div', undefined, 'question-images'); body.append(imageBox); loadQuestionImages(q, imageBox);
+  const imageBox = node('div', undefined, 'question-images'); body.append(imageBox); loadQuestionVisual(q, imageBox); loadQuestionImages(q, imageBox);
   if (q.code) { const pre = node('pre', q.code); if (q.language) pre.dataset.language = q.language; body.append(pre); }
   const answerable = exam.status === 'question' && !exam.readOnly && !feedback;
   if (q.responseFormat === 'choice' || q.responseFormat === 'multi_choice') body.append(options(q, feedback));

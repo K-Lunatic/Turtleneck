@@ -171,6 +171,11 @@ a { color: var(--shelf); text-underline-offset: 3px; }
 .question-images { display: grid; gap: 12px; margin-top: 12px; }
 .question-image img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line-soft); border-radius: 4px; }
 .question-image figcaption { color: var(--ink-2); font-size: 13px; }
+.question-visual { margin-top: 12px; max-width: 760px; overflow-x: auto; }
+.question-visual pre { margin-top: 0; }
+.question-visual svg { display: block; width: 100%; min-width: 420px; color: var(--ink-2); }
+.question-visual .diagram-node { fill: var(--white); stroke: var(--shelf); stroke-width: 2; }
+.question-visual text { fill: currentColor; font: 14px var(--sans); }
 
 pre, .code { font: 14px/1.7 var(--mono); tab-size: 4; }
 pre { margin-top: 16px; padding: 16px 20px; overflow-x: auto; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--tint); white-space: pre; }

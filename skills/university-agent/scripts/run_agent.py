@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import re
 import secrets
 import subprocess
 import sys
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -143,18 +145,30 @@ def _open_exam_web(result: dict[str, Any], conversation: str) -> dict[str, Any]:
     try:
         process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, encoding='utf-8', errors='replace', bufsize=1)
-        line = process.stdout.readline().strip() if process.stdout else ''
+        lines = queue.Queue(maxsize=1)
+        if process.stdout:
+            threading.Thread(target=lambda: lines.put(process.stdout.readline()), daemon=True).start()
+        try:
+            line = lines.get(timeout=10).strip()
+        except queue.Empty:
+            if hasattr(process, 'terminate'):
+                process.terminate()
+            raise TimeoutError('시험 화면 실행기가 응답하지 않았어요.')
         payload = json.loads(line) if line else {}
         if not isinstance(payload, dict) or not payload.get('url'):
             raise ValueError('시험 화면 주소를 받지 못했어요.')
         opened = payload.get('opened') is True
+        requested = payload.get('displayRequested') is True
         answer = payload.get('answer') or '시험지가 준비됐어요.'
         if not opened:
-            answer += ' 브라우저가 자동으로 열렸는지 확인되지 않았어요. 아래 로컬 링크를 직접 열어 주세요.'
+            if requested:
+                answer += ' 시험 화면을 여는 중이에요. 바로 풀려면 아래 로컬 링크를 열어 주세요.'
+            else:
+                answer += ' 브라우저가 자동으로 열렸는지 확인되지 않았어요. 아래 로컬 링크를 직접 열어 주세요.'
         return {**result, 'webOpened': opened, 'webUrl': payload['url'],
                 'displayTarget': payload.get('displayTarget', 'browser'),
-                'displayRequested': payload.get('displayRequested', opened), 'answer': answer}
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
+                'displayRequested': requested, 'answer': answer}
+    except (OSError, ValueError, TimeoutError, json.JSONDecodeError) as exc:
         return {**result, 'webOpened': False,
                 'answer': result.get('answer', '시험지가 준비됐어요.') +
                           f' 시험 화면을 자동으로 열지 못했어요. 로컬 실행기를 다시 열어 주세요. ({exc})'}
