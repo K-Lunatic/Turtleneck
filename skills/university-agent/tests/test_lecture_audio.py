@@ -445,6 +445,24 @@ class LectureAudioTests(unittest.TestCase):
             self.assertTrue(session.calls[1][2]['resume_existing'])
             self.assertFalse((Path(folder) / '.video.mp4.partial').exists())
 
+    def test_direct_mp4_discards_uncheckpointed_tail_before_resuming(self):
+        session = ResumableMp4Session(failures=0)
+        plan = {'format': 'mov', 'chunks': ['https://media.example/video.mp4'],
+                'origin': 'media.example', 'sourceKey': 'mp4-safe-tail'}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'video.mp4'
+            partial = Path(folder) / '.video.mp4.partial'
+            manifest = Path(folder) / '.video.mp4.partial.json'
+            prefix = session.content[:8]
+            partial.write_bytes(prefix + b'uncheckpointed-tail')
+            identity = {'sourceKey': plan['sourceKey'], 'format': 'mov', 'chunks': 1,
+                        'chunkDigest': hashlib.sha256(json.dumps(plan['chunks'], separators=(',', ':')).encode()).hexdigest()}
+            manifest.write_text(json.dumps({'identity': identity, 'completed': 0, 'bytes': len(prefix),
+                                            'prefixSha256': hashlib.sha256(prefix).hexdigest()}), encoding='utf-8')
+            download_media(session, plan, path)
+            self.assertEqual(session.calls[0][1], len(prefix))
+            self.assertEqual(path.read_bytes(), session.content)
+
     def test_direct_mp4_retries_transient_failure_before_returning(self):
         session = ResumableMp4Session(failures=1)
         plan = {'format': 'mov', 'chunks': ['https://media.example/video.mp4'],
