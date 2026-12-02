@@ -78,12 +78,16 @@ def resume_saved_session(base_url: str, requested_username: str | None = None,
         session.restore_cookies(cookies)
         if session.resume():
             return username, session
-        clear_session(username, profile_alias, site)
+        # Do not delete the Keychain item during automatic expiry handling.
+        # Deletion can open another authorization sheet before the password
+        # fallback. The next successful login overwrites the same item; the
+        # explicit reconnect/forget action remains responsible for deletion.
+        clear_session(username, profile_alias, site, remove_secret=False)
     except RequestBackoff:
         raise
     except LoginError:
         if username:
-            clear_session(username, profile_alias, site)
+            clear_session(username, profile_alias, site, remove_secret=False)
     except ProtectedStoreAccessError:
         raise
     except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):

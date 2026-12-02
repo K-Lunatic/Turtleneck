@@ -823,7 +823,15 @@ def load_session(username: str, alias: str | None = None, site: str = DEFAULT_SI
     return _cookie_jar(payload, username)
 
 
-def clear_session(username: str, alias: str | None = None, site: str = DEFAULT_SITE) -> None:
+def clear_session(username: str, alias: str | None = None, site: str = DEFAULT_SITE,
+                  *, remove_secret: bool = True) -> None:
+    """Forget a saved session marker, optionally removing its OS secret.
+
+    Automatic expiry handling must not delete a Keychain item. Deletion is a
+    protected-store operation and can trigger a second authorization prompt
+    immediately before password fallback. The explicit reconnect/forget flow
+    keeps the default destructive behavior by leaving ``remove_secret`` true.
+    """
     site = site_key(site)
     path = _session_path(site)
     if path.exists():
@@ -834,7 +842,7 @@ def clear_session(username: str, alias: str | None = None, site: str = DEFAULT_S
         state = {}
     profiles = state.get("profiles") if isinstance(state.get("profiles"), dict) else {}
     selected = normalize_alias(alias or state.get("activeAlias") or DEFAULT_ALIAS)
-    if os.name != "nt":
+    if os.name != "nt" and remove_secret:
         for key in ({selected, username} if not profiles else {selected}):
             _delete_keychain_secret(_session_service(site), key)
     if profiles and selected in profiles:
