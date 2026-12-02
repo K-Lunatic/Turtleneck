@@ -28,7 +28,7 @@ def main():
     if any(argument in {'-h', '--help'} for argument in sys.argv[1:]):
         print('usage: benchmark_tls_live.py')
         print('  Runs the controlled read-only TLS benchmark with stored credentials only.')
-        return
+        return 0
     auth_metrics = RequestMetrics()
     # Use the same stored-only gate as production sync. A missing/empty password
     # must fail before any network login attempt or browser form can be opened.
@@ -49,7 +49,9 @@ def main():
         output = REPO / 'tls-optimization-results/live-attempt.json'
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         print(json.dumps(report, ensure_ascii=False, indent=2))
-        return
+        # A report explaining that no measurement was possible must never be
+        # treated as a successful benchmark by CI or a release script.
+        return 2
     source = Path(os.environ.get('UNIVERSITY_AGENT_DB', Path.home() / '.university-agent' / 'university.db'))
     original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory(prefix='turtleneck-live-measure-') as directory:
@@ -182,7 +184,7 @@ def main():
         (REPO / 'tls-optimization-results/live-attempt.json').write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         print(json.dumps(report, ensure_ascii=False, indent=2))
-        return
+        return 2
     report['source_db_bytes_unchanged'] = hashlib.sha256(source.read_bytes()).hexdigest() == original_hash
     report['status'] = 'MEASURED'
     for key in ('requests', 'response_body_bytes', 'elapsed_seconds'):
@@ -190,12 +192,13 @@ def main():
     output = REPO / 'tls-optimization-results/live.json'
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
 
 
 if __name__ == '__main__':
     try:
-        main()
-    except (OSError, TimeoutError, ConnectionError, RuntimeError, SystemExit) as error:
+        raise SystemExit(main())
+    except (OSError, TimeoutError, ConnectionError, RuntimeError) as error:
         # A slow school response is a measurement failure, not a reason to
         # replace the last successful aggregate with partial counters.
         report = {
@@ -211,3 +214,4 @@ if __name__ == '__main__':
         output = REPO / 'tls-optimization-results/live-attempt.json'
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         print(json.dumps(report, ensure_ascii=False, indent=2))
+        raise SystemExit(2)
