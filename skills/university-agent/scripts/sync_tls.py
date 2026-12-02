@@ -326,6 +326,11 @@ def _login_with_retries_unlocked(base_url: str, requested_username: str | None =
             try:
                 candidate_session.login(candidate_username, candidate_password)
                 save(candidate_username, candidate_password, selected_alias, site)
+                # The form has already verified this exact session. Persist it
+                # now so the next process can resume without asking for the
+                # password again; the credential provider keeps this in the
+                # same protected item as the password on new installations.
+                save_session(candidate_username, candidate_session.cookies, selected_alias, site)
             except LoginError:
                 return '학교 로그인에 실패했어요. 아이디와 비밀번호를 다시 확인해 주세요.'
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
