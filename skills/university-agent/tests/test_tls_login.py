@@ -361,7 +361,7 @@ class TlsLoginTests(unittest.TestCase):
              patch.object(tls_auth, 'MoodleSession', return_value=Session()), \
              patch.object(tls_auth, 'clear_session') as clear:
             self.assertIsNone(tls_auth.resume_saved_session('https://tls.example'))
-        clear.assert_called_once_with('student', 'default', 'tls.example')
+        clear.assert_called_once_with('student', 'default', 'tls.example', remove_secret=False)
 
     def test_missing_keychain_session_is_treated_as_expired(self):
         with patch.object(tls_auth, 'load_username', return_value='student'), \
