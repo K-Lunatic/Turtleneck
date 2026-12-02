@@ -434,6 +434,8 @@ def _mark_checks(db_path, user_id, kind, refreshed, course_ids, scope):
 
 
 def _can_reuse(args, state, scope, db_path, user_id, requested_at):
+    if getattr(args, 'reconnect', False):
+        return False  # Explicit reconnect must reach the form and repair protected-store ACLs.
     if getattr(args, 'resource_only', False):
         return False  # Explicit file preparation rechecks current enrollment and restrictions.
     if state.get('sync_scope') != scope:
