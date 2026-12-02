@@ -622,10 +622,47 @@ def run_tray() -> int:
     return 0
 
 
+def run_app() -> int:
+    """Run the same local dashboard as a normal desktop window.
+
+    The tray process remains useful for reminders, but users should not need to
+    discover a hidden menu-bar icon to review saved materials and exams.
+    """
+    try:
+        import webview
+    except ImportError:
+        print("독립 앱 구성요소가 없어 기본 브라우저로 학습판을 열어요.", flush=True)
+        dashboard = DashboardServer()
+        url = dashboard.start()
+        webbrowser.open(url)
+        try:
+            dashboard.thread.join()
+        except KeyboardInterrupt:
+            dashboard.stop()
+        return 0
+
+    dashboard = DashboardServer()
+    url = dashboard.start()
+    webview.create_window(
+        "터틀넥",
+        url,
+        width=1120,
+        height=820,
+        min_size=(760, 560),
+        resizable=True,
+    )
+    try:
+        webview.start()
+    finally:
+        dashboard.stop()
+    return 0
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="터틀넥 로컬 메뉴 바·알림 영역 보조 앱")
+    parser = argparse.ArgumentParser(description="터틀넥 로컬 데스크톱·메뉴 바·알림 영역 앱")
     parser.add_argument("--status", action="store_true", help="비밀값 없는 상태 JSON 출력")
     parser.add_argument("--dashboard", action="store_true", help="로컬 시험·점수 대시보드만 실행")
+    parser.add_argument("--app", action="store_true", help="대시보드를 독립 데스크톱 창으로 실행")
     parser.add_argument("--install-startup", action="store_true", help="로그인 시 보조 앱 자동 시작")
     parser.add_argument("--uninstall-startup", action="store_true", help="보조 앱 자동 시작 해제")
     args = parser.parse_args(argv)
@@ -642,12 +679,16 @@ def main(argv=None) -> int:
         except KeyboardInterrupt:
             dashboard.stop()
         return 0
+    if args.app:
+        return run_app()
     if args.install_startup:
         print(install_startup())
         return 0
     if args.uninstall_startup:
         print(uninstall_startup())
         return 0
+    if getattr(sys, "frozen", False) and Path(sys.executable).stem == "turtleneck-app":
+        return run_app()
     return run_tray()
 
 

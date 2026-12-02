@@ -56,6 +56,8 @@ jobs:
           if [[ "$RUNNER_OS" == "macOS" || "$RUNNER_OS" == "Windows" ]]; then
             pyinstaller packaging/companion.spec --noconfirm --clean \
               --distpath dist/companion --workpath build/companion
+            pyinstaller packaging/companion_app.spec --noconfirm --clean \
+              --distpath dist/app --workpath build/app
           fi
       - name: Smoke test bundled runtime
         shell: bash
@@ -64,12 +66,14 @@ jobs:
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe --version
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe --help > cli-help.txt
             test -f "dist/companion/turtleneck-companion.exe"
+            test -f "dist/app/turtleneck-app.exe"
             # The companion is a GUI process; use the console bundle for the finite status smoke test.
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe companion --status > companion-status.json
           else
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --version
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --help > cli-help.txt
             test -d "dist/companion/Turtleneck Companion.app"
+            test -d "dist/app/Turtleneck.app"
             # The companion is a GUI process; use the console bundle for the finite status smoke test.
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck companion --status > companion-status.json
           fi
@@ -117,6 +121,17 @@ jobs:
               companion_digest = hashlib.sha256(companion_output.read_bytes()).hexdigest()
               Path(f'{artifact}-companion.sha256').write_text(
                   f'{companion_digest}  {companion_output.name}\n', encoding='utf-8')
+              standalone = (Path('dist/app/Turtleneck.app')
+                            if os.environ['RUNNER_OS'] == 'macOS'
+                            else Path('dist/app'))
+              standalone_output = Path(f'{artifact}-app.zip')
+              with zipfile.ZipFile(standalone_output, 'w', zipfile.ZIP_DEFLATED) as bundle:
+                  for path in standalone.rglob('*'):
+                      if path.is_file():
+                          bundle.write(path, path.as_posix())
+              standalone_digest = hashlib.sha256(standalone_output.read_bytes()).hexdigest()
+              Path(f'{artifact}-app.sha256').write_text(
+                  f'{standalone_digest}  {standalone_output.name}\n', encoding='utf-8')
           PY
       - uses: actions/upload-artifact@v4
         with:
@@ -126,6 +141,8 @@ jobs:
             ${{ matrix.artifact }}.sha256
             ${{ matrix.artifact }}-companion.zip
             ${{ matrix.artifact }}-companion.sha256
+            ${{ matrix.artifact }}-app.zip
+            ${{ matrix.artifact }}-app.sha256
           if-no-files-found: error
 
   source:
