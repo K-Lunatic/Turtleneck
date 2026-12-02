@@ -42,6 +42,98 @@ RUNTIME_PATH = Path.home() / ".university-agent" / "companion-runtime.json"
 ICON_PATH = ROOT / "assets" / "turtleneck.png"
 POLL_SECONDS = 60
 EXAM_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+STARTUP_PLIST_NAME = "org.k-lunatic.turtleneck-companion.plist"
+STARTUP_TASK_NAME = "Turtleneck Companion"
+
+
+def _state_data() -> dict[str, object]:
+    try:
+        value = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _write_state(**changes) -> dict[str, object]:
+    from storage.private_files import atomic_write_text, private_dir
+    state = _state_data()
+    state.update(changes)
+    private_dir(STATE_PATH.parent)
+    atomic_write_text(STATE_PATH, json.dumps(state, ensure_ascii=False) + "\n")
+    return state
+
+
+def startup_enabled() -> bool:
+    return bool(_state_data().get("startAtLogin", False))
+
+
+def notifications_enabled() -> bool:
+    return bool(_state_data().get("notifications", False))
+
+
+def set_notifications_enabled(enabled: bool) -> bool:
+    return bool(_write_state(status="INSTALLED", notifications=bool(enabled)).get("notifications"))
+
+
+def _startup_plist_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / STARTUP_PLIST_NAME
+
+
+def _startup_command() -> list[str]:
+    return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(_SCRIPT_PATH)]
+
+
+def install_startup() -> str:
+    command = _startup_command()
+    if sys.platform == "darwin":
+        import plistlib
+        path = _startup_plist_path()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        with temporary.open("wb") as stream:
+            plistlib.dump({
+                "Label": "org.k-lunatic.turtleneck-companion",
+                "ProgramArguments": command,
+                "RunAtLoad": True,
+                "ProcessType": "Interactive",
+            }, stream, fmt=plistlib.FMT_XML)
+        os.replace(temporary, path)
+        subprocess.run(["launchctl", "unload", str(path)], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["launchctl", "load", str(path)], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    elif os.name == "nt":
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Run", 0,
+                            winreg.KEY_SET_VALUE) as key:
+            winreg.SetValueEx(key, STARTUP_TASK_NAME, 0, winreg.REG_SZ, subprocess.list2cmdline(command))
+    else:
+        raise RuntimeError("이 운영체제의 로그인 시 자동 시작은 아직 지원하지 않아요.")
+    _write_state(status="INSTALLED", startAtLogin=True)
+    return "터틀넥 보조 앱을 로그인할 때 자동으로 시작하도록 설정했어요."
+
+
+def uninstall_startup() -> str:
+    if sys.platform == "darwin":
+        path = _startup_plist_path()
+        if path.exists():
+            subprocess.run(["launchctl", "unload", str(path)], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            path.unlink(missing_ok=True)
+    elif os.name == "nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Run", 0,
+                                winreg.KEY_SET_VALUE) as key:
+                winreg.DeleteValue(key, STARTUP_TASK_NAME)
+        except FileNotFoundError:
+            pass
+    else:
+        raise RuntimeError("이 운영체제의 로그인 시 자동 시작은 아직 지원하지 않아요.")
+    _write_state(status="INSTALLED", startAtLogin=False)
+    return "터틀넥 보조 앱의 자동 시작을 해제했어요."
 
 
 def list_profiles():
@@ -363,12 +455,9 @@ class DashboardServer:
 
 
 def companion_status() -> dict[str, str]:
-    try:
-        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
-        if data.get("status") in {"DECLINED", "INSTALLED"}:
-            return {"status": data["status"]}
-    except (OSError, ValueError, TypeError):
-        pass
+    data = _state_data()
+    if data.get("status") in {"DECLINED", "INSTALLED"}:
+        return {"status": data["status"]}
     return {"status": "OFFER"}
 
 
@@ -417,6 +506,8 @@ def run_tray() -> int:
         print("보조 앱 구성요소가 없어요. 데스크톱 번들을 설치하거나 pystray와 Pillow를 준비해 주세요.")
         return 2
 
+    state_data = _state_data()
+    _write_state(status="INSTALLED", notifications=state_data.get("notifications", False))
     image = _build_tray_icon(Image, ImageDraw)
     image.thumbnail((32, 32), Image.Resampling.LANCZOS)
     state = {"snapshot": snapshot()}
@@ -487,12 +578,27 @@ def run_tray() -> int:
             for window in list(webview.windows):
                 window.destroy()
 
+    def toggle_notifications(_icon, _item):
+        set_notifications_enabled(notifications_enabled() is False)
+        refresh(_icon)
+
+    def toggle_startup(_icon, _item):
+        try:
+            (uninstall_startup if startup_enabled() else install_startup)()
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            return
+        refresh(_icon)
+
     menu = pystray.Menu(
         pystray.MenuItem(label, None, enabled=False),
         pystray.MenuItem("프로필 보기", profile_items),
         pystray.MenuItem("시험·점수 대시보드", open_dashboard),
         pystray.MenuItem("새로 확인", run_watch),
         pystray.MenuItem("학교 로그인·연결", lambda _icon, _item: _open_setup()),
+        pystray.MenuItem("알림 사용", toggle_notifications,
+                         checked=lambda _item: notifications_enabled()),
+        pystray.MenuItem("로그인 시 자동 시작", toggle_startup,
+                         checked=lambda _item: startup_enabled()),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("터틀넥 안내", open_repository),
         pystray.MenuItem("종료", quit_app),
@@ -517,6 +623,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="터틀넥 로컬 메뉴 바·알림 영역 보조 앱")
     parser.add_argument("--status", action="store_true", help="비밀값 없는 상태 JSON 출력")
     parser.add_argument("--dashboard", action="store_true", help="로컬 시험·점수 대시보드만 실행")
+    parser.add_argument("--install-startup", action="store_true", help="로그인 시 보조 앱 자동 시작")
+    parser.add_argument("--uninstall-startup", action="store_true", help="보조 앱 자동 시작 해제")
     args = parser.parse_args(argv)
     if args.status:
         print(json.dumps(snapshot(), ensure_ascii=False))
@@ -530,6 +638,12 @@ def main(argv=None) -> int:
             dashboard.thread.join()
         except KeyboardInterrupt:
             dashboard.stop()
+        return 0
+    if args.install_startup:
+        print(install_startup())
+        return 0
+    if args.uninstall_startup:
+        print(uninstall_startup())
         return 0
     return run_tray()
 

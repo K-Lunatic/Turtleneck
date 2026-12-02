@@ -21,6 +21,15 @@ from storage.local_db import LocalDatabase
 
 
 class AcademicAlertTests(unittest.TestCase):
+    def test_companion_notification_preference_can_silence_native_alert(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / 'companion.json'
+            state.write_text('{"status":"INSTALLED","notifications":false}', encoding='utf-8')
+            with patch.object(academic_watch, 'COMPANION_STATE_PATH', state), \
+                 patch.object(academic_watch.subprocess, 'run') as run:
+                academic_watch.notify('새 공지')
+            run.assert_not_called()
+
     def test_daily_report_groups_all_items_and_keeps_unknown_and_completed_truthful(self):
         with tempfile.TemporaryDirectory() as folder:
             with closing(LocalDatabase(Path(folder) / 'school.db')) as db:
