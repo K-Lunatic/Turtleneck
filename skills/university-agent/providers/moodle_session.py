@@ -510,7 +510,7 @@ class MoodleSession:
 
     def stream_bytes_to_file(self, path: str, target, *, allowed_origin=None,
                              max_bytes=None, chunk_size=1024 * 1024,
-                             resume_existing=False) -> dict:
+                             resume_existing=False, progress=None) -> dict:
         """Write one binary response directly to a temporary file, resuming safe ranges."""
         if not self.logged_in:
             raise LoginError("Call login() before stream_bytes_to_file()")
@@ -526,6 +526,7 @@ class MoodleSession:
                 raise ValueError('자료가 허용된 크기를 넘어 가져오기를 멈췄어요.')
         response_url = url
         response_headers = None
+        last_progress = written
         for attempt in range(3):
             request_start = written
             headers = {"User-Agent": "UniversityAgent/0.1", "Accept-Encoding": "identity"}
@@ -594,6 +595,9 @@ class MoodleSession:
                         if max_bytes is not None and written > max_bytes:
                             raise ValueError('자료가 허용된 크기를 넘어 가져오기를 멈췄어요.')
                         output.write(chunk)
+                        if progress and (written - last_progress >= 4 * 1024 * 1024 or written == total_size):
+                            progress({'written': written, 'total': total_size})
+                            last_progress = written
                     output.flush()
                     os.fsync(output.fileno())
                 if total_size is not None and written < total_size:
