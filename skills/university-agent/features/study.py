@@ -65,6 +65,7 @@ VISUAL_CUES = (
     'chart', 'screenshot', 'figure', 'visual',
 )
 IMAGE_SOURCES = {'material', 'generated', 'web', 'user'}
+VISUAL_KINDS = {'formula', 'table', 'code', 'diagram'}
 
 
 def study_intent(text):
@@ -395,6 +396,41 @@ def validate_generated(data, state):
             for image in images
         ):
             raise ValueError('문항 이미지는 자료 이미지 참조 또는 로컬 경로 8개 이내입니다.')
+        visual = q.get('visual')
+        checked_visual = None
+        if visual is not None:
+            if not isinstance(visual, dict) or visual.get('kind') not in VISUAL_KINDS:
+                raise ValueError('코드화된 시각 요소는 formula, table, code, diagram 중 하나여야 합니다.')
+            content = visual.get('content')
+            if visual['kind'] == 'diagram':
+                if not isinstance(content, dict):
+                    raise ValueError('diagram은 nodes와 edges를 가진 구조화 객체여야 합니다.')
+                nodes, edges = content.get('nodes'), content.get('edges', [])
+                if (not isinstance(nodes, list) or not 1 <= len(nodes) <= 40
+                        or not isinstance(edges, list) or len(edges) > 80):
+                    raise ValueError('diagram은 노드 1~40개, 연결선 80개 이내여야 합니다.')
+                checked_nodes, node_ids = [], set()
+                for node in nodes:
+                    if not isinstance(node, dict) or not isinstance(node.get('id'), str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', node['id']):
+                        raise ValueError('diagram 노드 id 형식이 올바르지 않습니다.')
+                    if node['id'] in node_ids or not isinstance(node.get('label'), str) or not node['label'].strip() or len(node['label']) > 200:
+                        raise ValueError('diagram 노드 id/label을 확인해주세요.')
+                    node_ids.add(node['id'])
+                    checked_nodes.append({'id': node['id'], 'label': node['label'][:200]})
+                checked_edges = []
+                for edge in edges:
+                    if (not isinstance(edge, dict) or edge.get('from') not in node_ids or edge.get('to') not in node_ids
+                            or (edge.get('label') is not None and (not isinstance(edge['label'], str) or len(edge['label']) > 200))):
+                        raise ValueError('diagram 연결선의 출발·도착 노드를 확인해주세요.')
+                    checked_edges.append({'from': edge['from'], 'to': edge['to'], 'label': str(edge.get('label') or '')[:200]})
+                checked_visual = {'kind': 'diagram', 'content': {'nodes': checked_nodes, 'edges': checked_edges}}
+            else:
+                if not isinstance(content, str) or not content.strip() or len(content) > 12000:
+                    raise ValueError('코드화된 시각 요소의 내용은 1~12000자여야 합니다.')
+                if re.search(r'<\s*(script|iframe|object)\b|https?://', content, re.I):
+                    raise ValueError('코드화된 시각 요소에는 실행 태그나 외부 주소를 넣을 수 없습니다.')
+                checked_visual = {'kind': visual['kind'], 'content': content,
+                                  **({'language': str(visual['language'])[:40]} if visual.get('language') else {})}
         resolved_images = []
         for image in images:
             if isinstance(image, dict) and image.get('ref'):
@@ -423,7 +459,7 @@ def validate_generated(data, state):
                     })
         question_text = str(q.get('question') or '').casefold()
         visual_question = any(cue.casefold() in question_text for cue in VISUAL_CUES)
-        if visual_question and not resolved_images:
+        if visual_question and not resolved_images and not checked_visual:
             raise ValueError('그림·도표·그래프를 요구하는 문항에는 실제 이미지가 필요합니다.')
         if requires_image and not resolved_images:
             raise ValueError('이미지 문항으로 표시했지만 실제 이미지가 연결되지 않았습니다.')
@@ -434,7 +470,8 @@ def validate_generated(data, state):
                         'blocks': blocks, 'options': options, 'acceptedAnswers': q.get('acceptedAnswers', []),
                         'pairs': q.get('pairs', []), 'formula': q.get('formula', ''),
                         'tolerance': q.get('tolerance'), 'units': q.get('units', []),
-                        'correctAnswers': q.get('correctAnswers', []), 'images': resolved_images})
+                        'correctAnswers': q.get('correctAnswers', []), 'images': resolved_images,
+                        'visual': checked_visual})
     return checked
 
 
@@ -1412,7 +1449,7 @@ class StudySession:
                         'failures': failures, 'truncated': truncated,
                         'answer': '이 자료에서 정리해 둔 핵심 개념을 바로 가져왔어요.',
                         'nextCommands': ['문제 10개 풀기', '문제 20개 풀기(권장)', '개념 다시 설명해줘']}
-        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'requiresImage': False, 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
+        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'requiresImage': False, 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'visual': {'kind': 'formula|table|code|diagram', 'content': '바이너리 이미지 대신 표시할 안전한 구조화 내용', 'language': '선택'}, 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
         if state['settings']['mode'] == 'concepts':
             contract = {'concepts': [{'concept': '개념', 'explanation': '설명', 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}]}
         if schema_only:
@@ -1531,7 +1568,7 @@ class StudySession:
         started = state.get('webStarted', True)
         result = {'status': state['phase'] if started else 'ready', 'examId': state['examId'], 'title': ' / '.join(dict.fromkeys(s['name'] for s in state['sources'])),
                   'webStarted': started, 'questionCount': len(state['questions']),
-                  'questions': [{**{k: q[k] for k in ('id', 'type', 'typeLabel', 'responseFormat', 'question', 'options', 'code', 'language', 'points')}, 'blocks': q.get('blocks', []), 'images': self._public_images(q), 'sources': self._public_sources(q)} for q in state['questions']] if started else [],
+                  'questions': [{**{k: q[k] for k in ('id', 'type', 'typeLabel', 'responseFormat', 'question', 'options', 'code', 'language', 'points')}, 'blocks': q.get('blocks', []), 'images': self._public_images(q), 'visual': q.get('visual'), 'sources': self._public_sources(q)} for q in state['questions']] if started else [],
                   'drafts': state.get('drafts', {}) if started else {}, 'confusedIds': state.get('confusedIds', []),
                   'totalPoints': 100}
         result.update(self._web_clock(state))

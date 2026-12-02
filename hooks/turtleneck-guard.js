@@ -65,7 +65,11 @@ function checkStudyEvent(command) {
     for (const question of questionItems(payload)) {
       const text = String(question.question || '');
       const images = Array.isArray(question.images) ? question.images : [];
-      if ((question.requiresImage === true || VISUAL_CUE.test(text)) && images.length === 0) {
+      const visual = question.visual;
+      const codedVisual = visual && typeof visual === 'object' && ['formula', 'table', 'code', 'diagram'].includes(visual.kind)
+        && ((visual.kind === 'diagram' && visual.content && Array.isArray(visual.content.nodes))
+            || (typeof visual.content === 'string' && visual.content.trim()));
+      if ((question.requiresImage === true || VISUAL_CUE.test(text)) && images.length === 0 && !codedVisual) {
         return '터틀넥 훅: 이미지가 필요한 문항에 실제 이미지가 없어 시험지 저장을 막았어요. 자료 이미지·생성 이미지·웹 이미지의 로컬 파일을 연결하거나 shortageReason을 남겨 주세요.';
       }
       for (const image of images) {

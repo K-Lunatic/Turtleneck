@@ -151,6 +151,22 @@ class StudyFlowTests(ProjectTestBase):
         with self.assertRaisesRegex(ValueError, '로컬 경로'):
             validate_generated({'questions': [question]}, state)
 
+    def test_simple_diagram_is_stored_as_structured_visual_without_image(self):
+        state = {
+            'settings': {'mode': 'quiz', 'count': 1, 'types': ['mcq'], 'choices': 4},
+            'sources': [{'resourceId': 'resource-1', 'courseId': 'course-1', 'name': '자료', 'location': '줄 1',
+                         'text': '입력 후 결과를 출력한다.'}], 'imageRefs': {},
+        }
+        question = self.question()
+        question.update(question='다음 흐름도를 보고 실행 순서를 고르세요.', typeLabel='객관식', responseFormat='choice',
+                        requiresImage=False, images=[], visual={'kind': 'diagram', 'content': {
+                            'nodes': [{'id': 'input', 'label': '입력'}, {'id': 'output', 'label': '출력'}],
+                            'edges': [{'from': 'input', 'to': 'output', 'label': '처리'}]}},
+                        evidence=[{'resourceId': 'resource-1', 'location': '줄 1', 'quote': '입력 후 결과를 출력한다.'}])
+        checked = validate_generated({'questions': [question]}, state)
+        self.assertEqual(checked[0]['visual']['kind'], 'diagram')
+        self.assertEqual(checked[0]['visual']['content']['edges'][0]['from'], 'input')
+
     def test_study_progress_is_saved_without_an_explicit_save_command(self):
         prepared = self.cli('ask', '--text', '자료구조 공부 좀 해야겠다', '--conversation', 'auto-saved-study')
         self.assertEqual(prepared['status'], 'prepared')
