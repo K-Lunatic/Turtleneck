@@ -41,6 +41,30 @@ def companion_status() -> dict[str, str]:
     return {'status': 'OFFER'}
 
 
+def host_preference() -> str:
+    try:
+        state = json.loads(COMPANION_STATE_PATH.read_text(encoding='utf-8'))
+        value = state.get('hostPreference')
+        return value if value in {'auto', 'codex', 'claude'} else 'auto'
+    except (OSError, ValueError, TypeError):
+        return 'auto'
+
+
+def set_host_preference(value: str) -> None:
+    if value not in {'auto', 'codex', 'claude'}:
+        raise ValueError('지원하지 않는 AI 실행 환경이에요.')
+    state = {}
+    try:
+        loaded = json.loads(COMPANION_STATE_PATH.read_text(encoding='utf-8'))
+        if isinstance(loaded, dict):
+            state = loaded
+    except (OSError, ValueError, TypeError):
+        pass
+    state['hostPreference'] = value
+    private_dir(COMPANION_STATE_PATH.parent)
+    atomic_write_text(COMPANION_STATE_PATH, json.dumps(state, ensure_ascii=False) + '\n')
+
+
 def decline_companion() -> dict[str, str]:
     private_dir(COMPANION_STATE_PATH.parent)
     atomic_write_text(COMPANION_STATE_PATH, json.dumps({'status': 'DECLINED'}, ensure_ascii=False) + '\n')
@@ -84,7 +108,8 @@ def status() -> dict:
                     eta['status'] = 'PARTIAL'
         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             eta = {'status': 'UNAVAILABLE', 'message': '에타 저장소를 읽지 못했어요. 접근 권한과 저장 상태를 먼저 확인해 주세요.'}
-    return {'tls': tls, 'everytime': eta, 'companion': companion_status(), 'hosts': host_guidance()}
+    return {'tls': tls, 'everytime': eta, 'companion': companion_status(),
+            'hosts': host_guidance(host_preference())}
 
 
 def prepare(only: str | None = None) -> int:
@@ -138,12 +163,21 @@ def main() -> int:
     mode.add_argument('--watch-uninstall', action='store_true', help='학교 자료 자동 확인 해제')
     mode.add_argument('--companion-decline', action='store_true', help='선택형 보조 앱 권유를 이 기기에서 다시 표시하지 않음')
     mode.add_argument('--host-status', action='store_true', help='Codex·Claude Code CLI 설치 상태만 확인')
+    mode.add_argument('--host-select', choices=('auto', 'codex', 'claude'), help='기본으로 사용할 AI 실행 환경 선택')
     parser.add_argument('--only', choices=('tls', 'everytime'), help='빠진 연결 하나만 준비')
     args = parser.parse_args()
     if args.host_status:
-        guidance = host_guidance()
+        guidance = host_guidance(host_preference())
         print(json.dumps(redact_output(guidance), ensure_ascii=False, indent=2))
         return 0 if guidance['ready'] else 1
+    if args.host_select:
+        guidance = host_guidance(args.host_select)
+        if not guidance['ready']:
+            print(guidance['message'])
+            return 1
+        set_host_preference(args.host_select)
+        print(f"{args.host_select}를 기본 AI 실행 환경으로 기억할게요.")
+        return 0
     if args.watch_install:
         try:
             print(install_schedule())

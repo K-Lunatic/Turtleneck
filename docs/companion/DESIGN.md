@@ -48,3 +48,19 @@
 - [Apple Human Interface Guidelines: Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos/)
 - [Apple Human Interface Guidelines: Menus](https://developer.apple.com/design/human-interface-guidelines/menus)
 - [Microsoft Learn: Notifications and the Notification Area](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area)
+
+## 오르카에서 참고한 사용자 흐름
+
+오르카의 공개 문서에서 확인한 유용한 흐름은 첫 실행 때 사용할 에이전트를 선택하고,
+설치 상태·버전·스킬 설치 대상을 한 화면에서 확인하며, 재시작 후에도 세션과 선택을
+이어가는 방식이다. 터틀넥은 이 구조만 참고하고, 학교 계정·자료·세션을 외부 서비스로
+옮기지 않는다.
+
+- 보조 앱 대시보드에서 Codex CLI·Claude Code CLI의 설치 여부와 버전을 보여준다.
+- 사용자가 선택한 실행 환경은 비밀번호와 분리된 `companion.json`에만 저장한다.
+- 설치가 필요한 경우 공식 안내 링크만 제공하며, 권한을 우회한 자동 설치는 하지 않는다.
+- 학교 동기화와 학습 기록은 계속 기존 로컬 DB·보호 저장소를 사용한다.
+
+참고: [Orca CLI overview](https://orca.dev/docs/cli/overview),
+[Orca skills registry](https://orca.dev/docs/cli/skills),
+[Orca native chat](https://orca.dev/docs/agents/native-chat)

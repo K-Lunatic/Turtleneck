@@ -57,13 +57,24 @@ def detect_hosts() -> list[dict[str, object]]:
     return result
 
 
-def host_guidance() -> dict[str, object]:
+def host_guidance(preferred: str | None = None) -> dict[str, object]:
     """Build a beginner-friendly status without attempting installation."""
     hosts = detect_hosts()
     installed = [item for item in hosts if item["installed"]]
     missing = [item for item in hosts if not item["installed"]]
-    if installed:
+    selected = next((item for item in installed if item["id"] == preferred), None)
+    if selected is None and preferred in (None, "auto") and installed:
+        selected = installed[0]
+    if preferred not in (None, "auto") and selected is None:
+        message = f"선택한 {preferred} 실행 환경을 찾지 못했어요. 설치하거나 자동 선택으로 바꿔 주세요."
+    elif installed:
         message = "사용할 수 있는 AI 실행 환경을 확인했어요. 터틀넥은 설치된 환경을 우선 사용해요."
     else:
         message = "Codex CLI 또는 Claude Code CLI 중 하나를 설치하면 터틀넥을 대화형으로 사용할 수 있어요."
-    return {"hosts": hosts, "ready": bool(installed), "message": message}
+    return {
+        "hosts": hosts,
+        "ready": bool(selected),
+        "preferred": preferred or "auto",
+        "selected": selected["id"] if selected else None,
+        "message": message,
+    }

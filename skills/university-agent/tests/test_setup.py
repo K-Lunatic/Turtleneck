@@ -46,6 +46,19 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(payload['ready'])
         self.assertTrue(all(not item['installed'] for item in payload['hosts']))
 
+    def test_host_selection_is_local_and_never_contains_credentials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            marker = Path(folder) / 'companion.json'
+            with patch.object(setup, 'COMPANION_STATE_PATH', marker), \
+                 patch.object(host_runtime, 'shutil') as shutil_module, \
+                 patch.object(host_runtime.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='codex 1\n')):
+                shutil_module.which.return_value = '/usr/local/bin/codex'
+                self.assertEqual(setup.host_preference(), 'auto')
+                setup.set_host_preference('codex')
+                self.assertEqual(setup.host_preference(), 'codex')
+                self.assertNotIn('password', marker.read_text(encoding='utf-8'))
+                self.assertEqual(host_runtime.host_guidance('codex')['selected'], 'codex')
+
     def test_existing_state_is_read_only_and_does_not_load_secrets(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
