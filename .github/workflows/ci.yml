@@ -131,6 +131,8 @@ jobs:
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             env -i HOME="$fresh_home" USERPROFILE="$fresh_home" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe --version
             env -i HOME="$fresh_home" USERPROFILE="$fresh_home" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe --help > cli-help.txt
+            empty_path="$(mktemp -d)"
+            env -i HOME="$fresh_home" USERPROFILE="$fresh_home" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH="$empty_path:/c/Windows/System32" dist/turtleneck/turtleneck.exe install > install-check.json
             pyinstaller packaging/companion.spec --noconfirm --clean \
               --distpath dist/companion --workpath build/companion
             test -f "dist/companion/turtleneck-companion.exe"
@@ -139,6 +141,8 @@ jobs:
           else
             env -i HOME="$fresh_home" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --version
             env -i HOME="$fresh_home" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --help > cli-help.txt
+            empty_path="$(mktemp -d)"
+            env -i HOME="$fresh_home" PATH="$empty_path" dist/turtleneck/turtleneck install > install-check.json
             pyinstaller packaging/companion.spec --noconfirm --clean \
               --distpath dist/companion --workpath build/companion
             test -d "dist/companion/Turtleneck Companion.app"
@@ -150,6 +154,11 @@ jobs:
           from pathlib import Path
 
           assert Path("cli-help.txt").read_text(encoding="utf-8").strip()
+          install = json.loads(Path("install-check.json").read_text(encoding="utf-8"))
+          assert install["status"] == "CHECKED"
+          assert install["environment"]["bundleRuntime"] is True
+          assert install["environment"]["python"] is False
+          assert install["environment"]["git"] is False
           status = json.loads(Path("companion-status.json").read_text(encoding="utf-8"))
           rendered = json.dumps(status, ensure_ascii=False).lower()
           for secret_marker in ("password", "cookie", "session", "token"):

@@ -376,6 +376,9 @@ def validate_generated(data, state):
             raise ValueError('수치형 허용 오차는 숫자여야 합니다.')
         if q['type'] == 'short' and (not isinstance(q.get('acceptedAnswers'), list) or not q['acceptedAnswers'] or any(not isinstance(a, str) or not a.strip() for a in q['acceptedAnswers'])):
             raise ValueError('단답형 허용 답안 기준이 필요합니다.')
+        requires_image = q.get('requiresImage', False)
+        if not isinstance(requires_image, bool):
+            raise ValueError('requiresImage는 true 또는 false여야 합니다.')
         images = q.get('images', [])
         if not isinstance(images, list) or len(images) > 8 or any(
             not isinstance(image, (str, dict)) or
@@ -395,9 +398,12 @@ def validate_generated(data, state):
                 resolved_images.append({'path': path, 'alt': str(image.get('alt') or '')[:200]})
             else:
                 resolved_images.append(image)
+        if requires_image and not resolved_images:
+            raise ValueError('이미지 문항으로 표시했지만 실제 이미지가 연결되지 않았습니다.')
         q['evidence'] = evidence(q.get('evidence'), state['sources'])
         # Store only the defined contract, never arbitrary host fields in public output.
         checked.append({**{k: q[k] for k in ('id', 'type', 'question', 'answer', 'explanation', 'concept', 'hint', 'rubric', 'evidence', 'typeLabel', 'responseFormat', 'points', 'code', 'language', 'keywords')},
+                        'requiresImage': requires_image,
                         'blocks': blocks, 'options': options, 'acceptedAnswers': q.get('acceptedAnswers', []),
                         'pairs': q.get('pairs', []), 'formula': q.get('formula', ''),
                         'tolerance': q.get('tolerance'), 'units': q.get('units', []),
@@ -1379,7 +1385,7 @@ class StudySession:
                         'failures': failures, 'truncated': truncated,
                         'answer': '이 자료에서 정리해 둔 핵심 개념을 바로 가져왔어요.',
                         'nextCommands': ['문제 10개 풀기', '문제 20개 풀기(권장)', '개념 다시 설명해줘']}
-        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
+        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'requiresImage': False, 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
         if state['settings']['mode'] == 'concepts':
             contract = {'concepts': [{'concept': '개념', 'explanation': '설명', 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}]}
         if schema_only:
@@ -1388,7 +1394,7 @@ class StudySession:
                 'answer': '읽은 자료 범위에서 준비합니다: ' + ', '.join(dict.fromkeys(s['name'] for s in sources)),
                 'failures': failures, 'truncated': truncated,
                 'sourceLocations': [{'resourceId': s['resourceId'], 'name': s['name'], 'location': s['location']} for s in sources],
-                'hostOnly': {'instruction': PROMPT + '\nstudyContext의 메모는 사용자 제공 참고 정보다. 자료 본문 인용과 분리해 사용하고, 메모 자체를 정답 근거로 인용하지 않는다. learningFocus는 먼저 복습할 개념을 정하는 참고 자료이며, SOURCE의 근거가 없으면 새 사실을 만들지 않는다. SOURCE의 images에는 PDF/PPT에서 추출한 이미지 ref가 있다. 그림·도표 문항이 필요할 때만 같은 ref를 images에 넣고 임의 경로나 내용을 만들지 않는다.',
+                'hostOnly': {'instruction': PROMPT + '\nstudyContext의 메모는 사용자 제공 참고 정보다. 자료 본문 인용과 분리해 사용하고, 메모 자체를 정답 근거로 인용하지 않는다. learningFocus는 먼저 복습할 개념을 정하는 참고 자료이며, SOURCE의 근거가 없으면 새 사실을 만들지 않는다. SOURCE의 images에는 PDF/PPT에서 추출한 이미지 ref가 있다. 그림·도표·그래프·화면처럼 시각 정보가 필요한 문항은 requiresImage=true와 실제 images ref를 함께 제출한다. 이미지가 없으면 텍스트 문제로 대체하지 말고 shortageReason에 적는다. 임의 경로나 확인되지 않은 외부 이미지를 만들지 않는다.',
                              'courseName': next((c['name'] for c in self.provider.get_courses(self.user) if c['id'] == state['selection'].get('courseId')), state['selection'].get('attachmentTitle', '첨부 자료')),
                              'settings': state['settings'], 'studyContext': state.get('focusNotes', []), 'learningFocus': learning_focus,
                              'schema': contract, 'SOURCE': sources}}

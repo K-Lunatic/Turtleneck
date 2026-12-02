@@ -153,7 +153,9 @@ jobs:
           root_name = f'Turtleneck-{tag}'
           output = Path('turtleneck-source.zip')
           with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as bundle:
-              for base in (Path('skills/university-agent'), Path('plugin.json'), Path('.claude-plugin')):
+              for base in (Path('skills/university-agent'), Path('packaging/install-macos.command'),
+                           Path('packaging/install-windows.ps1'), Path('packaging/README.md'),
+                           Path('plugin.json'), Path('.claude-plugin')):
                   if base.is_file():
                       bundle.write(base, f'{root_name}/{base.as_posix()}')
                   elif base.is_dir():

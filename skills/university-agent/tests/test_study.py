@@ -12,7 +12,7 @@ from test_project import ProjectTestBase, snapshot, upsert
 from storage.local_db import LocalDatabase
 from features import analysis_records
 from features.concept_insights import build_insights
-from features.study import StudySession, study_intent, event_from_text
+from features.study import StudySession, study_intent, event_from_text, validate_generated
 from scripts.run_agent import _open_exam_web
 
 
@@ -114,6 +114,21 @@ class StudyFlowTests(ProjectTestBase):
         self.cli('ask', '--text', '과제 알려줘', '--conversation', 'unrelated-study')
         with self.assertRaises(ValueError):
             self.session('unrelated-study').call({'action': 'accept', 'replyTo': old_offer['offerId']})
+
+    def test_visual_question_cannot_fall_back_to_text_when_image_is_required(self):
+        state = {
+            'settings': {'mode': 'quiz', 'count': 1, 'types': ['mcq'], 'choices': 4},
+            'sources': [{'resourceId': 'resource-1', 'courseId': 'course-1', 'name': '자료', 'location': '줄 1',
+                         'text': '정렬된 배열에서 탐색한다.', 'images': [{'ref': 'image:slide:1'}]}],
+            'imageRefs': {'image:slide:1': str(self.files / 'diagram.png')},
+        }
+        question = self.question()
+        question.update(typeLabel='객관식', responseFormat='choice', requiresImage=True)
+        with self.assertRaisesRegex(ValueError, '실제 이미지가 연결'):
+            validate_generated({'questions': [{**question, 'images': []}]}, state)
+        checked = validate_generated({'questions': [{**question, 'images': [{'ref': 'image:slide:1', 'alt': '그래프'}]}]}, state)
+        self.assertTrue(checked[0]['requiresImage'])
+        self.assertEqual(checked[0]['images'][0]['path'], str(self.files / 'diagram.png'))
 
     def test_study_progress_is_saved_without_an_explicit_save_command(self):
         prepared = self.cli('ask', '--text', '자료구조 공부 좀 해야겠다', '--conversation', 'auto-saved-study')
