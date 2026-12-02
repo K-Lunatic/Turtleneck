@@ -22,6 +22,7 @@ from scripts.sync_tls import _saved_sync_state, open_connection_terminal
 from scripts.academic_watch import install_schedule, uninstall_schedule
 from everytime_cache import default_path, scope_key
 from features.secret_boundary import redact_output
+from features.host_runtime import host_guidance
 from storage.private_files import atomic_write_text, private_dir
 
 
@@ -83,7 +84,7 @@ def status() -> dict:
                     eta['status'] = 'PARTIAL'
         except (sqlite3.Error, OSError, ValueError, KeyError, TypeError):
             eta = {'status': 'UNAVAILABLE', 'message': '에타 저장소를 읽지 못했어요. 접근 권한과 저장 상태를 먼저 확인해 주세요.'}
-    return {'tls': tls, 'everytime': eta, 'companion': companion_status()}
+    return {'tls': tls, 'everytime': eta, 'companion': companion_status(), 'hosts': host_guidance()}
 
 
 def prepare(only: str | None = None) -> int:
@@ -136,8 +137,13 @@ def main() -> int:
     mode.add_argument('--watch-install', action='store_true', help='6시간마다 학교 자료를 확인하도록 등록')
     mode.add_argument('--watch-uninstall', action='store_true', help='학교 자료 자동 확인 해제')
     mode.add_argument('--companion-decline', action='store_true', help='선택형 보조 앱 권유를 이 기기에서 다시 표시하지 않음')
+    mode.add_argument('--host-status', action='store_true', help='Codex·Claude Code CLI 설치 상태만 확인')
     parser.add_argument('--only', choices=('tls', 'everytime'), help='빠진 연결 하나만 준비')
     args = parser.parse_args()
+    if args.host_status:
+        guidance = host_guidance()
+        print(json.dumps(redact_output(guidance), ensure_ascii=False, indent=2))
+        return 0 if guidance['ready'] else 1
     if args.watch_install:
         try:
             print(install_schedule())

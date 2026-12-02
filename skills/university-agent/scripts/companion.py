@@ -195,9 +195,10 @@ def _db_summary(path: Path) -> dict[str, int | str | None]:
 
 def snapshot() -> dict:
     """Return a safe, UI-ready snapshot; never include secret values."""
+    from features.host_runtime import host_guidance
     skill = skill_status()
     if not skill['installed']:
-        return {'skill': skill, 'profiles': [], 'checkedAt': time.time()}
+        return {'skill': skill, 'profiles': [], 'hosts': host_guidance(), 'checkedAt': time.time()}
     profiles = []
     for profile in list_profiles():
         item = {key: profile.get(key) for key in ("site", "alias", "username", "active")}
@@ -207,7 +208,7 @@ def snapshot() -> dict:
             "localBytes": 0, "lastSyncedAt": None,
         })
         profiles.append(item)
-    return {"skill": skill, "profiles": profiles, "checkedAt": time.time()}
+    return {"skill": skill, "profiles": profiles, "hosts": host_guidance(), "checkedAt": time.time()}
 
 
 def _study_exams(profile: dict) -> list[dict[str, object]]:

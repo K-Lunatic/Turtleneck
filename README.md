@@ -189,6 +189,19 @@ Git이 없어도 설치할 수 있습니다. GitHub 저장소의 **Code → Down
 3. 먼저 확인 결과를 보고, 동의할 때만 `--apply` 실행
 
 Codex·Claude Code·Gemini CLI·Antigravity CLI 자체가 설치되어 있지 않은 경우에는 먼저 사용 가능한 호스트 하나를 설치해야 합니다.
+
+처음 쓰는 사람은 터틀넥이 실행할 수 있는 호스트를 먼저 확인할 수 있습니다.
+터틀넥은 비밀번호나 인증 토큰을 읽지 않고, 명령어가 설치되어 있는지와 버전만 확인합니다.
+
+```bash
+python3 skills/university-agent/scripts/setup_turtleneck.py --host-status
+```
+
+Codex CLI와 Claude Code CLI가 모두 없다면 출력되는 공식 안내 링크 중 하나를 열어 설치한 뒤
+같은 명령을 다시 실행하세요. 터틀넥은 권한을 우회해 프로그램을 몰래 설치하지 않으며,
+설치 후 각 도구의 공식 로그인 절차를 사용합니다. Python이나 Git이 없는 컴퓨터에서는
+공개 릴리스의 무설치 본체를 사용할 수 있지만, 대화형 작업을 실행할 Codex CLI 또는
+Claude Code CLI는 별도로 필요합니다.
 Git은 터틀넥 설치의 필수 조건이 아닙니다.
 
 자동 실행과 호스트별 훅 동작은 [자동 실행 안내](docs/HOST_AUTOMATION.md)에 정리했습니다. 훅을 지원하는

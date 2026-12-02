@@ -60,6 +60,20 @@ summary fields only; it does not display passwords, cookies, session values or e
 question bodies. Its dashboard is loopback-only and uses a per-run access token. The
 academic skill remains usable if the companion is not installed.
 
+## Check the AI host before first use
+
+The bundled runtime does not silently install an AI host or read its credentials. Run
+the following from the extracted folder to see whether Codex CLI or Claude Code CLI is
+available and to open the official installation guidance shown in the result:
+
+```bash
+python3 skills/university-agent/scripts/setup_turtleneck.py --host-status
+```
+
+The no-install desktop bundle can run the local Turtleneck commands without Python or
+Git. An interactive Codex/Claude Code conversation still requires at least one of those
+official host applications to be installed and signed in separately.
+
 Notifications and login-at-startup are opt-in. Their settings are stored in the local
 companion marker, separate from credentials and session data. The startup registration
 uses the current user's macOS LaunchAgent or Windows Run key; it never requires administrator access.
