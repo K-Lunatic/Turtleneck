@@ -298,7 +298,7 @@ class LectureAudioTests(unittest.TestCase):
         session = MoodleSession()
         session.logged_in = True
         headers = Message()
-        response = Mock(headers=headers, geturl=lambda: SOURCE)
+        response = Mock(headers=headers, geturl=lambda: SOURCE, getcode=lambda: 200)
         response.read.return_value = b'a' * 11
         with patch.object(session.opener, 'open', return_value=response), self.assertRaises(ValueError):
             session.get_bytes(SOURCE, allowed_origin='tlsvod.kku.ac.kr:8443', max_bytes=10)
@@ -318,6 +318,21 @@ class LectureAudioTests(unittest.TestCase):
             self.assertEqual(result['size'], 13)
             self.assertEqual(target.read_bytes(), b'GfirstGsecond')
         response.close.assert_called_once()
+
+    def test_stream_bytes_to_file_reports_progress_without_reading_extra_bytes(self):
+        session = MoodleSession()
+        session.logged_in = True
+        headers = Message()
+        headers['Content-Type'] = 'video/mp2t'
+        headers['Content-Length'] = str(4 * 1024 * 1024)
+        response = Mock(headers=headers, geturl=lambda: SOURCE, getcode=lambda: 200)
+        response.read.side_effect = [b'G' + b'a' * (4 * 1024 * 1024 - 1), b'']
+        updates = []
+        with tempfile.TemporaryDirectory() as folder, patch.object(session.opener, 'open', return_value=response):
+            result = session.stream_bytes_to_file(SOURCE, Path(folder) / 'chunk.ts',
+                                                  allowed_origin='tlsvod.kku.ac.kr:8443', progress=updates.append)
+        self.assertEqual(result['size'], 4 * 1024 * 1024)
+        self.assertEqual(updates[-1], {'written': 4 * 1024 * 1024, 'total': 4 * 1024 * 1024})
 
     def test_stream_bytes_to_file_rejects_declared_oversize_before_writing(self):
         session = MoodleSession()

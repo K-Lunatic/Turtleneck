@@ -229,6 +229,16 @@ def download_media(session, plan, target, progress=None):
     # A direct MP4 has one large chunk. Keep that chunk beside the destination so
     # an interrupted transfer can use HTTP Range instead of restarting it.
     if plan['format'] == 'mov' and hasattr(session, 'stream_bytes_to_file'):
+        def direct_progress(status):
+            if not progress or not isinstance(status, dict):
+                return
+            written_mb = status.get('written', 0) / 1024 / 1024
+            total = status.get('total')
+            if isinstance(total, int) and total > 0:
+                progress(f'강의 영상 저장 중이에요 · {written_mb:.1f}/{total / 1024 / 1024:.1f}MB')
+            else:
+                progress(f'강의 영상 저장 중이에요 · {written_mb:.1f}MB')
+
         def save_direct_checkpoint():
             size = partial.stat().st_size if partial.is_file() else 0
             digest = _sha256_file(partial, size) if size else hashlib.sha256(b'').hexdigest()
@@ -244,6 +254,7 @@ def download_media(session, plan, target, progress=None):
                 result = session.stream_bytes_to_file(
                     chunks[0], partial, allowed_origin=plan['origin'],
                     max_bytes=256_000_000, resume_existing=True,
+                    progress=direct_progress,
                 )
                 size = result['size'] if isinstance(result, dict) else result
                 actual_size = partial.stat().st_size
