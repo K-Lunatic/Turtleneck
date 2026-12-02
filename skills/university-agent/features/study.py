@@ -59,6 +59,12 @@ MOODLE_NATIVE_TYPES = {'multichoice', 'multichoiceset', 'truefalse', 'calculated
                        'calculated', 'calculatedsimple', 'randomsamatch', 'multianswer',
                        'essay', 'numerical', 'shortanswer', 'match', 'description'}
 IMAGE_SUFFIXES = {'.gif', '.jpe', '.jpeg', '.jpg', '.png', '.svg', '.svgz'}
+VISUAL_CUES = (
+    '그림', '이미지', '도표', '그래프', '차트', '스크린샷', '화면', '다이어그램',
+    '그림을 보고', '도표를 보고', '그래프를 보고', 'image', 'diagram', 'graph',
+    'chart', 'screenshot', 'figure', 'visual',
+)
+IMAGE_SOURCES = {'material', 'generated', 'web', 'user'}
 
 
 def study_intent(text):
@@ -395,9 +401,30 @@ def validate_generated(data, state):
                 path = state.get('imageRefs', {}).get(image['ref'])
                 if not isinstance(path, str) or not path:
                     raise ValueError('자료에 연결되지 않은 이미지 참조입니다.')
-                resolved_images.append({'path': path, 'alt': str(image.get('alt') or '')[:200]})
+                source = image.get('source', 'material')
+                if source != 'material':
+                    raise ValueError('자료 이미지 참조의 출처는 material이어야 합니다.')
+                resolved_images.append({'path': path, 'alt': str(image.get('alt') or '')[:200], 'source': source})
             else:
-                resolved_images.append(image)
+                if isinstance(image, str):
+                    resolved_images.append({'path': image, 'source': 'user', 'alt': ''})
+                else:
+                    source = image.get('source', 'user')
+                    if source not in IMAGE_SOURCES:
+                        raise ValueError('이미지 출처는 material/generated/web/user 중 하나여야 합니다.')
+                    if not isinstance(image.get('path'), str) or not image['path'].strip():
+                        raise ValueError('이미지 출처를 사용하려면 검증된 로컬 이미지 경로가 필요합니다.')
+                    if source == 'web' and not re.match(r'^https?://', str(image.get('sourceUrl') or '')):
+                        raise ValueError('웹 이미지는 원본 URL을 함께 기록해야 합니다.')
+                    resolved_images.append({
+                        'path': image.get('path'), 'alt': str(image.get('alt') or '')[:200],
+                        'source': source,
+                        **({'sourceUrl': str(image['sourceUrl'])[:500]} if image.get('sourceUrl') else {}),
+                    })
+        question_text = str(q.get('question') or '').casefold()
+        visual_question = any(cue.casefold() in question_text for cue in VISUAL_CUES)
+        if visual_question and not resolved_images:
+            raise ValueError('그림·도표·그래프를 요구하는 문항에는 실제 이미지가 필요합니다.')
         if requires_image and not resolved_images:
             raise ValueError('이미지 문항으로 표시했지만 실제 이미지가 연결되지 않았습니다.')
         q['evidence'] = evidence(q.get('evidence'), state['sources'])

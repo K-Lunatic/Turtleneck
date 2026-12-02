@@ -129,6 +129,27 @@ class StudyFlowTests(ProjectTestBase):
         checked = validate_generated({'questions': [{**question, 'images': [{'ref': 'image:slide:1', 'alt': '그래프'}]}]}, state)
         self.assertTrue(checked[0]['requiresImage'])
         self.assertEqual(checked[0]['images'][0]['path'], str(self.files / 'diagram.png'))
+        visual_text = self.question()
+        visual_text.update(question='다음 그래프를 보고 이진 탐색의 조건을 고르세요.',
+                           typeLabel='객관식', responseFormat='choice', requiresImage=False)
+        with self.assertRaisesRegex(ValueError, '실제 이미지가 필요'):
+            validate_generated({'questions': [{**visual_text, 'images': []}]}, state)
+
+    def test_image_provenance_is_explicit_and_external_url_cannot_be_used_alone(self):
+        state = {
+            'settings': {'mode': 'quiz', 'count': 1, 'types': ['mcq'], 'choices': 4},
+            'sources': [{'resourceId': 'resource-1', 'courseId': 'course-1', 'name': '자료', 'location': '줄 1',
+                         'text': '정렬된 배열에서 탐색한다.'}],
+            'imageRefs': {},
+        }
+        question = self.question()
+        question.update(typeLabel='객관식', responseFormat='choice', requiresImage=True,
+                        images=[{'path': str(self.files / 'generated.png'), 'source': 'generated', 'alt': '생성 그림'}])
+        checked = validate_generated({'questions': [question]}, state)
+        self.assertEqual(checked[0]['images'][0]['source'], 'generated')
+        question['images'] = [{'source': 'web', 'sourceUrl': 'https://example.com/figure.png', 'alt': '외부 그림'}]
+        with self.assertRaisesRegex(ValueError, '로컬 경로'):
+            validate_generated({'questions': [question]}, state)
 
     def test_study_progress_is_saved_without_an_explicit_save_command(self):
         prepared = self.cli('ask', '--text', '자료구조 공부 좀 해야겠다', '--conversation', 'auto-saved-study')
