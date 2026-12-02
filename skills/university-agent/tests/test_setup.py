@@ -17,10 +17,35 @@ sys.path.insert(0, str(ROOT))
 from scripts import setup_turtleneck as setup
 from scripts import sync_tls
 from features.guidance import guidance_request
+from features import host_runtime
 from everytime_cache import LocalCache
 
 
 class SetupTests(unittest.TestCase):
+    def test_host_status_detects_cli_without_reading_credentials(self):
+        definitions = {"codex": "/usr/local/bin/codex", "claude": None}
+
+        def which(name):
+            return definitions[name]
+
+        version = subprocess.CompletedProcess([], 0, stdout='codex 1.2.3\n', stderr='')
+        with patch.object(host_runtime.shutil, 'which', side_effect=which), \
+             patch.object(host_runtime.subprocess, 'run', return_value=version) as run:
+            result = host_runtime.host_guidance()
+        self.assertTrue(result['ready'])
+        self.assertEqual(result['hosts'][0]['version'], 'codex 1.2.3')
+        self.assertFalse(result['hosts'][1]['installed'])
+        self.assertEqual(run.call_args.args[0], ['/usr/local/bin/codex', '--version'])
+        self.assertEqual(run.call_args.kwargs['stdin'], subprocess.DEVNULL)
+
+    def test_host_status_command_is_noninteractive_when_no_host_exists(self):
+        with patch.object(host_runtime.shutil, 'which', return_value=None), \
+             patch.object(sys, 'argv', ['setup', '--host-status']), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(setup.main(), 1)
+        payload = json.loads(out.getvalue())
+        self.assertFalse(payload['ready'])
+        self.assertTrue(all(not item['installed'] for item in payload['hosts']))
+
     def test_existing_state_is_read_only_and_does_not_load_secrets(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
