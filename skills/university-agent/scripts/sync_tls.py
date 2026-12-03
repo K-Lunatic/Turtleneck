@@ -95,6 +95,15 @@ def _login_failure_message(error: LoginError) -> str:
     return f'학교에 연결하지 못했어요. 원인: {detail}' if detail else '학교에 연결하지 못했어요.'
 
 
+def _stored_password_error(site: str, profile_alias: str) -> RuntimeError:
+    """Explain a missing/malformed protected item without exposing its value."""
+    return RuntimeError(
+        f'저장된 학교 계정({site} / {profile_alias})의 보호 저장소 항목을 읽지 못했어요. '
+        'Keychain 또는 Windows 보호 저장소에 항목이 없거나 형식이 달라졌을 수 있어요. '
+        '연결 명령으로 한 번만 다시 로그인해 주세요. 연결 화면에서 입력한 비밀번호는 기록하지 않아요.'
+    )
+
+
 def store_resource(file_root, item):
     """Keep original names, isolate activities and versions, publish only complete files."""
     content = item.pop('_content', None)
@@ -307,7 +316,7 @@ def _login_with_retries_unlocked(base_url: str, requested_username: str | None =
             except (OSError, KeyError, ValueError, subprocess.SubprocessError):
                 pass
             else:
-                raise RuntimeError('저장된 학교 계정의 비밀번호를 읽지 못했어요. 연결 명령으로 한 번만 다시 입력해 주세요.')
+                raise _stored_password_error(site, profile_alias)
         else:
             if stored_username and not stored_password:
                 raise RuntimeError('저장된 학교 계정의 비밀번호가 비어 있어요. 연결 명령으로 한 번만 다시 입력해 주세요.')
