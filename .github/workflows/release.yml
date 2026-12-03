@@ -69,6 +69,7 @@ jobs:
             test -f "dist/app/turtleneck-app.exe"
             # The companion is a GUI process; use the console bundle for the finite status smoke test.
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe companion --status > companion-status.json
+            env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/app/turtleneck-app.exe --status > app-status.json
           else
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --version
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --help > cli-help.txt
@@ -76,6 +77,7 @@ jobs:
             test -d "dist/app/Turtleneck.app"
             # The companion is a GUI process; use the console bundle for the finite status smoke test.
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck companion --status > companion-status.json
+            env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin "dist/app/Turtleneck.app/Contents/MacOS/turtleneck-app" --status > app-status.json
           fi
           python - <<'PY'
           import json
@@ -83,10 +85,14 @@ jobs:
 
           assert Path('cli-help.txt').read_text(encoding='utf-8').strip()
           status = json.loads(Path('companion-status.json').read_text(encoding='utf-8'))
+          app_status = json.loads(Path('app-status.json').read_text(encoding='utf-8'))
           rendered = json.dumps(status, ensure_ascii=False).lower()
+          app_rendered = json.dumps(app_status, ensure_ascii=False).lower()
           for secret_marker in ('password', 'cookie', 'session', 'token'):
               assert secret_marker not in rendered, secret_marker
+              assert secret_marker not in app_rendered, secret_marker
           assert 'skill' in status and 'profiles' in status
+          assert 'skill' in app_status and 'profiles' in app_status
           PY
       - name: Package and checksum
         shell: bash
