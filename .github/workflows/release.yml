@@ -86,6 +86,7 @@ jobs:
           assert Path('cli-help.txt').read_text(encoding='utf-8').strip()
           status = json.loads(Path('companion-status.json').read_text(encoding='utf-8'))
           app_status = json.loads(Path('app-status.json').read_text(encoding='utf-8'))
+          expected_version = json.loads(Path('plugin.json').read_text(encoding='utf-8'))['version']
           rendered = json.dumps(status, ensure_ascii=False).lower()
           app_rendered = json.dumps(app_status, ensure_ascii=False).lower()
           for secret_marker in ('password', 'cookie', 'session', 'token'):
@@ -93,6 +94,8 @@ jobs:
               assert secret_marker not in app_rendered, secret_marker
           assert 'skill' in status and 'profiles' in status
           assert 'skill' in app_status and 'profiles' in app_status
+          assert status['skill'].get('version') == expected_version
+          assert app_status['skill'].get('version') == expected_version
           PY
       - name: Package and checksum
         shell: bash
