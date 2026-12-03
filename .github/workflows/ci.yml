@@ -135,9 +135,13 @@ jobs:
             env -i HOME="$fresh_home" USERPROFILE="$fresh_home" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH="$empty_path:/c/Windows/System32" dist/turtleneck/turtleneck.exe install > install-check.json
             pyinstaller packaging/companion.spec --noconfirm --clean \
               --distpath dist/companion --workpath build/companion
+            pyinstaller packaging/companion_app.spec --noconfirm --clean \
+              --distpath dist/app --workpath build/app
             test -f "dist/companion/turtleneck-companion.exe"
+            test -f "dist/app/turtleneck-app.exe"
             # The companion is a GUI process; use the console bundle for the finite status smoke test.
             env -i HOME="$fresh_home" USERPROFILE="$fresh_home" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe companion --status > companion-status.json
+            env -i HOME="$fresh_home" USERPROFILE="$fresh_home" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/app/turtleneck-app.exe --status > app-status.json
           else
             env -i HOME="$fresh_home" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --version
             env -i HOME="$fresh_home" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --help > cli-help.txt
@@ -145,9 +149,13 @@ jobs:
             env -i HOME="$fresh_home" PATH="$empty_path" dist/turtleneck/turtleneck install > install-check.json
             pyinstaller packaging/companion.spec --noconfirm --clean \
               --distpath dist/companion --workpath build/companion
+            pyinstaller packaging/companion_app.spec --noconfirm --clean \
+              --distpath dist/app --workpath build/app
             test -d "dist/companion/Turtleneck Companion.app"
+            test -d "dist/app/Turtleneck.app"
             # The companion is a GUI process; use the console bundle for the finite status smoke test.
             env -i HOME="$fresh_home" PATH=/usr/bin:/bin dist/turtleneck/turtleneck companion --status > companion-status.json
+            env -i HOME="$fresh_home" PATH=/usr/bin:/bin "dist/app/Turtleneck.app/Contents/MacOS/turtleneck-app" --status > app-status.json
           fi
           python - <<'PY'
           import json
@@ -160,10 +168,14 @@ jobs:
           assert install["environment"]["python"] is False
           assert install["environment"]["git"] is False
           status = json.loads(Path("companion-status.json").read_text(encoding="utf-8"))
+          app_status = json.loads(Path("app-status.json").read_text(encoding="utf-8"))
           rendered = json.dumps(status, ensure_ascii=False).lower()
+          app_rendered = json.dumps(app_status, ensure_ascii=False).lower()
           for secret_marker in ("password", "cookie", "session", "token"):
               assert secret_marker not in rendered, secret_marker
+              assert secret_marker not in app_rendered, secret_marker
           assert "skill" in status and "profiles" in status
+          assert "skill" in app_status and "profiles" in app_status
           PY
 
   rust-core:
