@@ -142,11 +142,20 @@ def list_profiles():
     return load_profiles()
 
 
-def skill_status(skill_root: Path = ROOT) -> dict[str, str | bool]:
+def skill_status(skill_root: Path = ROOT) -> dict[str, str | bool | None]:
     """Check the installed skill without opening credentials or databases."""
     root = Path(skill_root).expanduser().resolve()
     ready = (root / "SKILL.md").is_file()
-    return {"installed": ready, "path": str(root) if ready else ""}
+    version = None
+    for manifest in (root.parent.parent / "plugin.json", root.parents[2] / "plugin.json"):
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            if isinstance(data.get("version"), str):
+                version = data["version"]
+                break
+        except (OSError, ValueError, TypeError, IndexError):
+            continue
+    return {"installed": ready, "path": str(root) if ready else "", "version": version}
 
 
 def _db_summary(path: Path) -> dict[str, int | str | None]:

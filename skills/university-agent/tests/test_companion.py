@@ -223,7 +223,7 @@ class CompanionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / 'SKILL.md').write_text('name: turtleneck\n', encoding='utf-8')
-            self.assertEqual(companion.skill_status(root), {'installed': True, 'path': str(root.resolve())})
+            self.assertEqual(companion.skill_status(root), {'installed': True, 'path': str(root.resolve()), 'version': None})
 
     def test_snapshot_exposes_profile_markers_but_not_secret_fields(self):
         profile = {
