@@ -730,6 +730,10 @@ class ProjectTests(ProjectTestBase):
             auth_name = 'resolve' if module is sync_tls else 'authenticated_session'
             with self.subTest(script=module.__name__), patch('sys.argv', [module.__name__]), redirect_stdout(StringIO()):
                 with ExitStack() as stack:
+                    stack.enter_context(patch.dict(os.environ, {
+                        'UNIVERSITY_AGENT_DB': str(self.db_path),
+                        'UNIVERSITY_AGENT_USER_ID': 'fixture-user',
+                    }, clear=False))
                     stack.enter_context(patch.object(module, auth_name, side_effect=FormUnavailable('local terminal required')))
                     if module is sync_tls:
                         stack.enter_context(patch.object(module, 'resume_saved_session', return_value=None))
