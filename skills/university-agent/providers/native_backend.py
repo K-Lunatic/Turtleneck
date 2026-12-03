@@ -49,9 +49,16 @@ def activate():
     if backend is None:
         yield ()
         return
+    entered = False
     try:
         with backend.activate(modules=("activity", "overview")) as enabled:
+            entered = True
             yield enabled
     except (ImportError, OSError, AttributeError, FileNotFoundError):
         # A standalone build without the optional native artifact uses Python.
+        # Once the caller's body has started, propagate its exception. Yielding
+        # a second time here violates contextmanager's one-yield contract and
+        # raises "generator didn't stop after throw()" during sync failures.
+        if entered:
+            raise
         yield ()
