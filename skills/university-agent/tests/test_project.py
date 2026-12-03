@@ -590,6 +590,11 @@ class ProjectTests(ProjectTestBase):
         self.assertEqual(find.calls, 1)
         run.assert_not_called()
 
+    def test_keychain_denial_names_safe_item_only(self):
+        error = credentials._keychain_denial('university-agent/tls', 'default')
+        self.assertIn('university-agent/tls / default', str(error))
+        self.assertNotIn('password', str(error).lower())
+
     def test_keychain_normal_read_disables_interactive_prompt(self):
         interaction = []
 

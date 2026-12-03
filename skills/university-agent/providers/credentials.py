@@ -53,7 +53,9 @@ def _keychain_denial(service: str, account: str) -> ProtectedStoreAccessError:
     with _PROCESS_SECRET_CACHE_LOCK:
         _PROCESS_STORE_DENIALS.add((service, account))
     return ProtectedStoreAccessError(
-        "macOS Keychain이 잠겨 있거나 접근 권한이 없어요. Keychain Access에서 해당 항목을 한 번 잠금 해제·항상 허용한 뒤 다시 시도해 주세요."
+        f"macOS Keychain 항목({service} / {account})에 접근할 수 없어요. "
+        "Keychain Access에서 이 항목을 한 번 잠금 해제하고 터틀넥을 항상 허용한 뒤 "
+        "연결 화면에서 한 번만 다시 연결해 주세요. 비밀번호를 반복해서 입력할 필요는 없어요."
     )
 
 
