@@ -27,6 +27,15 @@ _PROCESS_SESSIONS = {}
 _PROCESS_SESSIONS_LOCK = threading.Lock()
 
 
+def _stored_password_error(site: str, profile_alias: str) -> RuntimeError:
+    """Explain a missing/malformed protected item without exposing its value."""
+    return RuntimeError(
+        f'저장된 학교 계정({site} / {profile_alias})의 보호 저장소 항목을 읽지 못했어요. '
+        'Keychain 또는 Windows 보호 저장소에 항목이 없거나 형식이 달라졌을 수 있어요. '
+        '연결 명령으로 한 번만 다시 로그인해 주세요. 연결 화면에서 입력한 비밀번호는 기록하지 않아요.'
+    )
+
+
 def clear_process_session_cache() -> None:
     """Clear only the in-memory session reuse cache; OS credentials are untouched."""
     with _PROCESS_SESSIONS_LOCK:
@@ -127,9 +136,7 @@ def _authenticated_session_unlocked(base_url: str, requested_username: str | Non
             ) from error
         except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
             if not allow_prompt:
-                raise RuntimeError(
-                    '저장된 학교 연결을 읽지 못했어요. 연결 명령으로 한 번만 다시 로그인해 주세요.'
-                ) from error
+                raise _stored_password_error(site, profile_alias) from error
             needs_prompt = True
         else:
             if not username or not password:
