@@ -20,6 +20,7 @@ for package in ("webview",):
     hiddenimports.extend(package_hiddenimports)
 datas.extend([
     (str(ROOT / "skills" / "university-agent"), "skills/university-agent"),
+    (str(ROOT / "plugin.json"), "."),
     (str(ROOT / "skills" / "university-agent" / "assets" / "turtleneck.png"), "assets"),
     (str(ROOT / "skills" / "university-agent" / "assets" / "companion.html"), "assets"),
 ])
