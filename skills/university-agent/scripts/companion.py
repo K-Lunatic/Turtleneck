@@ -337,11 +337,12 @@ def _open_exam(site: str, alias: str, exam_id: str) -> None:
 class DashboardServer:
     """Loopback-only dashboard bridge for the tray app."""
 
-    def __init__(self, presenter=None):
+    def __init__(self, presenter=None, setup=None):
         self.token = secrets.token_urlsafe(24)
         self.server = None
         self.thread = None
         self.presenter = presenter
+        self.setup = setup
 
     def start(self) -> str:
         owner = self
@@ -408,9 +409,26 @@ class DashboardServer:
 
             def do_POST(self):
                 expected_host = f'127.0.0.1:{self.server.server_port}'
-                if (self.path != '/present' or self.headers.get('Host') != expected_host
-                        or not secrets.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + owner.token)):
+                parsed = urlsplit(self.path)
+                authorized = (self.headers.get('Host') == expected_host
+                              and secrets.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + owner.token))
+                query_token = parse_qs(parsed.query).get('token', [''])[0]
+                if not authorized or (parsed.path == '/setup' and query_token != owner.token):
                     self._send(403, '{}', 'application/json')
+                    return
+                if parsed.path == '/setup':
+                    if owner.setup is None:
+                        self._send(503, json.dumps({'error': '연결 흐름을 사용할 수 없어요.'}, ensure_ascii=False), 'application/json; charset=utf-8')
+                        return
+                    try:
+                        owner.setup()
+                    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                        self._send(400, json.dumps({'error': str(error)}, ensure_ascii=False), 'application/json; charset=utf-8')
+                        return
+                    self._send(202, '{"accepted":true}', 'application/json')
+                    return
+                if parsed.path != '/present':
+                    self._send(404, '{}', 'application/json')
                     return
                 try:
                     length = int(self.headers.get('Content-Length', '0'))
@@ -531,7 +549,7 @@ def run_tray() -> int:
             window.load_url(url)
             window.show()
 
-    dashboard = DashboardServer(presenter=present if webview else None)
+    dashboard = DashboardServer(presenter=present if webview else None, setup=_open_setup)
     stop = threading.Event()
 
     def refresh(icon=None, _item=None):
@@ -641,7 +659,7 @@ def run_app() -> int:
             dashboard.stop()
         return 0
 
-    dashboard = DashboardServer()
+    dashboard = DashboardServer(setup=_open_setup)
     url = dashboard.start()
     webview.create_window(
         "터틀넥",

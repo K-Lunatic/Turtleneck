@@ -156,6 +156,27 @@ class CompanionTests(unittest.TestCase):
                     dashboard.stop()
             self.assertEqual([kind for _url, kind in received], ['login', 'exam'])
 
+    def test_dashboard_connection_button_starts_explicit_setup_flow(self):
+        with patch.object(companion, '_open_setup') as setup:
+            dashboard = companion.DashboardServer(setup=companion._open_setup)
+            dashboard_url = dashboard.start()
+            try:
+                parts = urlsplit(dashboard_url)
+                base = f'http://{parts.hostname}:{parts.port}'
+                request = Request(
+                    base + '/setup?token=' + parts.query.split('=', 1)[1],
+                    data=b'', method='POST',
+                    headers={
+                        'Authorization': 'Bearer ' + parts.query.split('=', 1)[1],
+                        'Host': f'{parts.hostname}:{parts.port}',
+                    },
+                )
+                with urlopen(request, timeout=2) as response:
+                    self.assertEqual(response.status, 202)
+            finally:
+                dashboard.stop()
+            setup.assert_called_once_with()
+
     def test_frozen_exam_uses_adjacent_main_bundle_when_available(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
