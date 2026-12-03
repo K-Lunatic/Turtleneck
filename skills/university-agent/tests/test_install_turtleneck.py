@@ -51,8 +51,26 @@ class InstallTurtleneckTests(unittest.TestCase):
              patch('scripts.install_turtleneck._run', return_value=(True, 'listed')) as run, \
              patch('builtins.print') as output:
             self.assertEqual(install_turtleneck.main(['--agent', 'codex', '--apply']), 0)
-        self.assertEqual(run.call_count, 3)
+        self.assertEqual(run.call_count, 4)
         self.assertIn('별 하나', output.call_args_list[-1].args[0])
+
+    def test_existing_codex_marketplace_is_upgraded_instead_of_added_again(self):
+        calls = []
+
+        def run(command, **_kwargs):
+            calls.append(command)
+            if command[-2:] == ['list', '--json']:
+                return True, json.dumps({'marketplaces': [{'name': 'turtleneck'}]})
+            return True, 'ok'
+
+        with patch('scripts.install_turtleneck.shutil.which', return_value='/usr/bin/codex'), \
+             patch('scripts.install_turtleneck._run', side_effect=run), \
+             patch('builtins.print'):
+            result = install_turtleneck.install('codex')
+
+        self.assertEqual(result['status'], 'READY')
+        self.assertEqual(calls[1], ['codex', 'plugin', 'marketplace', 'upgrade', 'turtleneck'])
+        self.assertEqual(calls[2], ['codex', 'plugin', 'add', 'university-agent@turtleneck'])
 
     def test_apply_does_not_claim_success_without_an_agent(self):
         state = {'python': False, 'agents': {
