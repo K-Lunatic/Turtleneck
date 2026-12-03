@@ -6,6 +6,12 @@
 
 ## 2026-11-30 목표 단계 체크포인트
 
+> **2026-12-03 Codex 플러그인 중복 설치 방지**: Codex 설정에 같은 `turtleneck` 마켓플레이스가
+> 원격·로컬로 중복 등록되면 설치기가 같은 이름을 다시 추가하다가 멈출 수 있었다. 설치기는 이제
+> 기존 마켓플레이스를 먼저 확인하고, 있으면 `upgrade` 후 플러그인을 추가한다. 설치기 표적 검사
+> **11개 통과**. 이미 등록된 구버전 캐시를 자동으로 지우거나 비밀값을 읽지는 않으며, 실행 중인
+> 호스트가 실제로 새 버전을 로드했는지는 플러그인 목록과 설치 버전으로 별도 확인해야 한다.
+
 > **2026-12-02 macOS 무설치 번들 smoke 확인**: 개발용 Apple Silicon macOS에서 PyInstaller로
 > 본체 `dist/turtleneck`와 메뉴바 보조 앱 `dist/companion/Turtleneck Companion.app`을
 > 다시 만들었다. 임시 HOME과 Python·Git이 없는 제한 PATH에서 본체의 `--version`, `install`,

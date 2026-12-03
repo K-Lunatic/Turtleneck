@@ -95,13 +95,27 @@ def _next_steps(state: dict) -> list[str]:
     return ['Codex CLI 또는 Claude Code CLI를 설치·로그인한 뒤 --apply를 실행하세요.']
 
 
-def _run(command: list[str]) -> tuple[bool, str]:
+def _run(command: list[str], *, timeout: int = 120) -> tuple[bool, str]:
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as error:
         return False, str(error)
-    lines = (result.stdout or result.stderr or '').strip().splitlines()
-    return result.returncode == 0, lines[-1] if lines else ''
+    output = (result.stdout or result.stderr or '').strip()
+    return result.returncode == 0, output
+
+
+def _codex_marketplace_registered() -> bool:
+    """Avoid adding a second marketplace with the same name."""
+    ok, output = _run([
+        'codex', 'plugin', 'marketplace', 'list', '--json'
+    ], timeout=15)
+    if not ok:
+        return False
+    try:
+        marketplaces = json.loads(output).get('marketplaces', [])
+    except (TypeError, ValueError):
+        return False
+    return any(item.get('name') == 'turtleneck' for item in marketplaces if isinstance(item, dict))
 
 
 def _local_source() -> Path | None:
@@ -193,7 +207,12 @@ def install(agent: str) -> dict:
             return {'agent': agent, 'status': 'FAILED',
                     'message': f'Git이 없고 ZIP 설치도 준비하지 못했어요: {mode}'}
     try:
-        for command in _commands(agent, source):
+        commands = _commands(agent, source)
+        if agent == 'codex' and source is None and _codex_marketplace_registered():
+            # A previous install already registered the remote marketplace.  Adding it
+            # again creates duplicate names and can leave `plugin add` waiting forever.
+            commands[0] = ['codex', 'plugin', 'marketplace', 'upgrade', 'turtleneck']
+        for command in commands:
             ok, message = _run(command)
             if not ok:
                 return {'agent': agent, 'status': 'FAILED', 'message': message or '공식 설치 명령이 실패했어요.'}
