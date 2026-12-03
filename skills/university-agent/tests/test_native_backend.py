@@ -28,6 +28,24 @@ class NativeBackendTests(unittest.TestCase):
                 self.assertEqual(enabled, ("activity", "overview"))
         self.assertEqual(backend.modules, ("activity", "overview"))
 
+    def test_sync_exception_is_not_converted_to_a_second_yield(self):
+        class Backend:
+            @staticmethod
+            def activate(*, modules):
+                from contextlib import contextmanager
+
+                @contextmanager
+                def active():
+                    yield modules
+
+                return active()
+
+        backend = Backend()
+        with patch.object(native_backend, "_load_backend", return_value=backend):
+            with self.assertRaisesRegex(OSError, "sync failed"):
+                with native_backend.activate():
+                    raise OSError("sync failed")
+
 
 if __name__ == "__main__":
     unittest.main()
