@@ -41,7 +41,11 @@ def _main():
     parser.add_argument('--allow-bulk-traffic', action='store_true', help='학교 전체 트래픽을 사용할 수 있음을 확인하고 전체 추출 허용')
     parser.add_argument('--check', action='store_true', help='완료·제한·제공 형식만 확인하고 음성은 받지 않음')
     parser.add_argument('--metrics', action='store_true', help='비밀값 없는 요청·본문량 계측을 stderr에 출력')
+    parser.add_argument('--not-for-attendance', action='store_true',
+                        help='출석 인정에 쓰이지 않는 강의임을 사용자가 확인함: 시청 완료 전에도 이 강의 하나의 음성을 받음(시청 기록은 바꾸지 않음)')
     args = parser.parse_args()
+    if args.not_for_attendance and (args.all_completed or len(args.lecture_id) != 1):
+        raise SystemExit('출석 인정과 무관한 강의 받기는 --lecture-id 하나로만 요청할 수 있어요.')
     if args.all_completed and not args.check and not args.allow_bulk_traffic:
         raise SystemExit('전체 강의 음원 추출은 학교 트래픽을 크게 사용할 수 있어요. 확인했다면 --allow-bulk-traffic를 함께 지정해 주세요.')
     base_url = os.environ.get('TLS_BASE_URL', 'https://tls.kku.ac.kr')
@@ -67,7 +71,7 @@ def _main():
             item = {'courseName': names[lecture['courseId']], 'title': lecture['title']}
             stage = '강의 확인'
             print(f"강의 {index}/{len(selected)} · {item['courseName']} · {item['title']}", flush=True)
-            if lecture.get('completed') is not True:
+            if lecture.get('completed') is not True and not args.not_for_attendance:
                 results.append({**item, 'status': 'SKIPPED', 'reason': '시청 완료로 기록되지 않은 강의라 제외했어요. 최신 상태가 다르면 학교 목록을 새로 확인해 주세요.'})
                 continue
             try:
@@ -82,17 +86,23 @@ def _main():
                     provider._course_pages.update(reader._course_pages)
                     provider._activity_links.update(reader._activity_links)
                 stage = '재생 주소·제한 확인'
-                plan = provider.get_lecture_media(user, lecture, notices[lecture['courseId']])
+                plan = provider.get_lecture_media(user, lecture, notices[lecture['courseId']],
+                                                  not_for_attendance=args.not_for_attendance)
                 if args.check:
                     results.append({**item, 'status': 'AVAILABLE', 'stage': '확인 완료',
                                     'reason': '현재 시청 완료와 제공 형식을 확인했어요. 음성은 아직 받지 않았어요.'})
                     continue
                 stage = '조각 다운로드·음성 변환·저장'
                 saved = extract_audio(provider, user, lecture, plan, path.parent / 'audio',
-                                      cached.get(lecture['id']), lambda message: print(message, flush=True))
-                with closing(LocalDatabase(path)) as database:
-                    database.save_lecture_audio(user, saved)
+                                      cached.get(lecture['id']), lambda message: print(message, flush=True),
+                                      not_for_attendance=args.not_for_attendance)
+                # Only watched lectures are recorded as kept audio; a lecture taken as not for attendance is handed
+                # to the caller and leaves the school records and the lecture_audio table as they were.
+                if lecture.get('completed') is True:
+                    with closing(LocalDatabase(path)) as database:
+                        database.save_lecture_audio(user, saved)
                 results.append({**item, 'status': 'SAVED', 'stage': '저장 완료', 'localPath': saved['localPath'],
+                                'notForAttendance': lecture.get('completed') is not True,
                                 'savedAt': saved['savedAt'], 'reused': saved['reused']})
                 print('이미 보관한 음성이 있어 바로 가져왔어요.' if saved['reused'] else '음성을 보관했어요. 임시 영상은 정리했어요.', flush=True)
             except HTTPError as error:

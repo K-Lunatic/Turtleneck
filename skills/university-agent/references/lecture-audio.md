@@ -8,6 +8,11 @@
   현재 호스트 AI가 구간별 검수를 제출하고, `needsFrame`일 때만 해당 시각의 화면을 확인한다.
   전사·검수·화면 추출은 각각 재사용 가능한 기록으로 남고, 검수 전 원전사는 학습 근거로 자동 승격하지 않는다.
 - 학교 기록의 `completed=true`만 대상이다. 시청률 100%로 완료를 추정하지 않는다.
+- 예외: 사용자가 **출석 인정에 쓰이지 않는 강의**라고 직접 확인한 경우에만
+  `scripts/lecture_audio.py --lecture-id <id> --not-for-attendance`로 시청 완료 전에도 그 강의 하나의 음성을 받는다.
+  `--all-completed`나 여러 `--lecture-id`와 함께 쓸 수 없고(한 강의씩), 다운로드 금지·DRM·보호 검사는 그대로 적용한다.
+  시청·출석 기록은 바꾸지 않으며, 이렇게 받은 음성은 `lecture_audio` 기록에 남기지 않고 호출한 쪽(예: Lapal)에 경로만 넘긴다.
+  출석 인정 여부는 학교 목록이 알려주지 않으므로 사용자의 확인 없이 이 옵션을 쓰지 않는다.
 - `run_agent.py lecture-audio --course "<과목>"`는 저장된 목록만 조회한다.
 - 실제 요청은 `scripts/lecture_audio.py --course "<과목>"`로 실행한다.
   제목 범위는 `--lecture`, 정확한 선택은 반복 `--lecture-id`를 사용한다.

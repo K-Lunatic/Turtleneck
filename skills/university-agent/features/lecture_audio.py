@@ -69,8 +69,8 @@ def _source_fingerprint(plan):
     return 'v3-' + hashlib.sha256(json.dumps(shape, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
-def extract_audio(provider, user, lecture, plan, root, cached=None, progress=None):
-    if lecture.get('completed') is not True:
+def extract_audio(provider, user, lecture, plan, root, cached=None, progress=None, not_for_attendance=False):
+    if lecture.get('completed') is not True and not not_for_attendance:
         raise ValueError('끝까지 본 강의만 음성을 가져올 수 있어요.')
     if plan.get('format') not in ('mpegts', 'mp4', 'mov'):
         raise ValueError('학교 영상 형식을 확인하지 못해 음성을 가져오지 않았어요.')
