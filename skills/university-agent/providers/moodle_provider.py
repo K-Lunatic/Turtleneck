@@ -881,10 +881,13 @@ class MoodleTLSProvider:
                 result.append({"id": f"tls-lecture-{vod_id}", "externalId": vod_id, "courseId": course["id"], "title": title or f"TLS lecture {vod_id}", "durationSeconds": playtime, "watchedSeconds": round(playtime * progress / 100), "watchProgress": progress, "completed": complete, "availableFrom": start, "availableUntil": end, "source": "tls"})
         return result
 
-    def get_lecture_media(self, user_id, lecture, notices=None, *, video=False):
-        """Fresh completion/permission checks, without any player or attendance writes."""
+    def get_lecture_media(self, user_id, lecture, notices=None, *, video=False, not_for_attendance=False):
+        """Fresh completion/permission checks, without any player or attendance writes.
+
+        `not_for_attendance`: the user confirmed this lecture is not counted for attendance, so it is taken before
+        viewing is complete. Download restrictions, DRM and protection checks still apply."""
         from providers.lecture_media import media_plan
-        if lecture.get('source') != 'tls' or lecture.get('completed') is not True:
+        if lecture.get('source') != 'tls' or (lecture.get('completed') is not True and not not_for_attendance):
             raise ResourceUnavailable('끝까지 본 강의만 음성을 가져올 수 있어요. 시청 기록은 바꾸지 않아요.')
         identifier = str(lecture.get('externalId', ''))
         if not re.fullmatch(r'[1-9][0-9]*', identifier) or lecture.get('id') != 'tls-lecture-' + identifier:
@@ -912,7 +915,7 @@ class MoodleTLSProvider:
                                              allowed_origin=urlsplit(self.session.base_url).hostname)
         if '/login' in urlsplit(final).path:
             raise LoginError('학교 연결이 만료됐어요. 다시 연결해 주세요.')
-        if _find_number(viewer, 'is_complete') != 1:
+        if _find_number(viewer, 'is_complete') != 1 and not not_for_attendance:
             raise ResourceUnavailable('학교에서 아직 시청 완료로 확인되지 않았어요. 음성은 가져오지 않았어요.')
         if _download_restriction(_plain_text(viewer), lecture['title'], []):
             raise DownloadRestricted('이 강의는 다운로드가 제한되어 음성을 가져오지 않았어요.')

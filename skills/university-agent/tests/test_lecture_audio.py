@@ -731,6 +731,46 @@ class LectureAudioTests(unittest.TestCase):
                 db.upsert_tls_snapshot('u', [COURSE], [], [{**LECTURE, 'completed': False}], 'u', None)
                 self.assertEqual(db.get_lecture_audio('u'), [])
 
+    def test_not_for_attendance_takes_one_unwatched_lecture_without_touching_records(self):
+        session = Session()
+        session.viewer = session.viewer.replace('is_complete = 1', 'is_complete = 0')
+        provider = MoodleTLSProvider(session)
+        unwatched = {**LECTURE, 'completed': False}
+        with self.assertRaises(ValueError):
+            provider.get_lecture_media('u', unwatched, [])
+        plan = provider.get_lecture_media('u', unwatched, [], not_for_attendance=True)
+        self.assertEqual(plan['format'], 'mpegts')
+        self.assertFalse(any('progress' in path or 'complete' in path for path in session.calls))
+        with self.assertRaises(ValueError):
+            lecture_audio.extract_audio(provider, 'u', unwatched, plan, Path('/nonexistent'))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'school.db'
+            with closing(LocalDatabase(path)) as db:
+                db.upsert_tls_snapshot('u', [COURSE], [], [unwatched], 'u', None)
+            saved = {'lectureId': LECTURE['id'], 'sourceKey': 's', 'localPath': str(Path(folder) / 'a.m4a'),
+                     'contentHash': 'h', 'savedAt': '2026-12-12T00:00:00+00:00', 'reused': False}
+            before, output = path.read_bytes(), io.StringIO()
+            with patch.object(sys, 'argv', ['lecture_audio.py', '--lecture-id', LECTURE['id'], '--not-for-attendance']), \
+                 patch.dict(os.environ, {'UNIVERSITY_AGENT_DB': str(path), 'UNIVERSITY_AGENT_USER_ID': 'u'}), \
+                 patch.object(audio_script, '_login_with_retries', return_value=('u', Session())), \
+                 patch.object(audio_script.MoodleTLSProvider, 'get_lecture_media', return_value={'format': 'mpegts'}) as media, \
+                 patch.object(audio_script, 'extract_audio', return_value=saved) as extract, redirect_stdout(output):
+                audio_script.main()
+            self.assertTrue(media.call_args.kwargs['not_for_attendance'])
+            self.assertTrue(extract.call_args.kwargs['not_for_attendance'])
+            result = json.loads(output.getvalue().splitlines()[-1])
+            self.assertEqual(result['data'][0]['status'], 'SAVED')
+            self.assertTrue(result['data'][0]['notForAttendance'])
+            self.assertEqual(path.read_bytes(), before, 'no lecture_audio row for a lecture taken as not for attendance')
+
+    def test_not_for_attendance_is_one_lecture_at_a_time(self):
+        for argv in (['--not-for-attendance', '--all-completed', '--allow-bulk-traffic'], ['--not-for-attendance'],
+                     ['--not-for-attendance', '--lecture-id', 'tls-lecture-3', '--lecture-id', 'tls-lecture-4']):
+            with patch.object(sys, 'argv', ['lecture_audio.py', *argv]), \
+                 patch.object(audio_script, '_login_with_retries', side_effect=AssertionError('must stop before login')):
+                with self.assertRaises(SystemExit):
+                    audio_script.main()
+
     def test_bulk_audio_requires_explicit_traffic_confirmation(self):
         with patch.object(sys, 'argv', ['lecture_audio.py', '--all-completed']), \
              patch.object(audio_script, '_login_with_retries', side_effect=AssertionError('bulk request must stop before login')):

@@ -145,7 +145,7 @@ For any future user input, follow [references/form-pattern.md](references/form-p
 
 ## Commands
 
-For completed-lecture audio/review requests, read [references/lecture-audio.md](references/lecture-audio.md).
+For completed-lecture audio/review requests, read [references/lecture-audio.md](references/lecture-audio.md). A lecture the user confirms is not counted for attendance may be taken before viewing is complete, one lecture at a time, with `--not-for-attendance` (see that reference); never assume it.
 Use its local runner with stored credentials, never play the lecture or call attendance/progress endpoints.
 Audio extraction, local timestamped transcription and targeted frame extraction are implemented as separate
 commands. AI semantic review is still a separate host-AI step: only call a transcript reviewed after a saved
