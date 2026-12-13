@@ -328,6 +328,10 @@ def validate_generated(data, state):
         q['typeLabel'] = QUESTION_TYPE_LABELS.get(q['type']) or required_text(q, 'typeLabel')
         if q['type'] not in QUESTION_TYPE_LABELS:
             required_text(q, 'responseFormat')
+        if q['type'] == 'truefalse':
+            # O/X is a two-way choice: shown as O and X, marked at once, never sent to written-answer grading.
+            q['answer'] = _ox_answer(q['answer'])
+            q['responseFormat'], q['options'] = 'choice', list(OX_OPTIONS)
         q['responseFormat'] = q.get('responseFormat', 'multi_choice' if q['type'] == 'multichoiceset' else 'choice' if q['type'] in CHOICE_TYPES else 'code' if q['type'] == 'code_fix' else 'ordering' if q['type'] == 'ordering' else 'text')
         if q['responseFormat'] not in ('choice', 'multi_choice', 'text', 'code', 'ordering') or (q['type'] == 'mcq' and q['responseFormat'] != 'choice') or (q['type'] == 'multichoiceset' and q['responseFormat'] != 'multi_choice') or (q['type'] == 'ordering' and q['responseFormat'] != 'ordering'):
             raise ValueError('답안 입력 형식은 choice/multi_choice/text/code/ordering입니다.')
@@ -356,7 +360,8 @@ def validate_generated(data, state):
         if not isinstance(options, list):
             raise ValueError('선택지는 목록이어야 합니다.')
         if q['responseFormat'] in ('choice', 'multi_choice'):
-            if not isinstance(options, list) or len(options) != state['settings']['choices'] or any(not isinstance(o, str) or not o.strip() for o in options):
+            expected_choices = len(OX_OPTIONS) if q['type'] == 'truefalse' else state['settings']['choices']
+            if not isinstance(options, list) or len(options) != expected_choices or any(not isinstance(o, str) or not o.strip() for o in options):
                 raise ValueError('선택지 개수/형식 오류')
             if len({re.sub(r'\s+', '', o).casefold() for o in options}) != len(options):
                 raise ValueError('중복 선택지 또는 정답 구조 오류')
@@ -512,6 +517,19 @@ def score_percent(state):
     if not total_points:
         return 0
     return min(100, max(0, round(raw_score / total_points * 100, 2)))
+
+
+OX_OPTIONS = ('O', 'X')
+
+
+def _ox_answer(answer):
+    """An O/X answer as O or X, from the ways a generator writes it (참/거짓, true/false, 맞다/틀리다)."""
+    text = str(answer).strip().casefold()
+    if text in ('o', '○', '참', 'true', 't', '맞다', '맞음', '예', 'yes'):
+        return 'O'
+    if text in ('x', '×', '거짓', 'false', 'f', '틀리다', '틀림', '아니오', 'no'):
+        return 'X'
+    raise ValueError('O/X 문항의 정답은 O(참) 또는 X(거짓)여야 합니다.')
 
 
 def _feedback_answer(question):
