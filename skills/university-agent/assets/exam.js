@@ -113,30 +113,100 @@ function loadQuestionImages(q, box) {
       .catch(() => { figure.replaceChildren(node('figcaption', '문항 이미지를 불러오지 못했어요.')); });
   });
 }
+// Mermaid is kept as the question's source of truth, but the exam page renders
+// a small safe subset locally so a graph never depends on a CDN or a remote
+// script. Unsupported syntax is still shown as readable Mermaid source.
+function mermaidToDiagram(source) {
+  if (typeof source !== 'string') return null;
+  const lines = source.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('%%'));
+  const header = lines.shift()?.match(/^(?:graph|flowchart)\s+(TD|TB|BT|LR|RL)\b/i);
+  if (!header) return null;
+  const direction = header[1].toUpperCase();
+  const nodes = new Map(), edges = [];
+  const token = raw => {
+    const value = String(raw || '').trim();
+    const match = value.match(/^([A-Za-z][A-Za-z0-9_-]{0,39})(?:\s*(?:\[\"?([^\]]*?)\"?\]|\(\((.*?)\)\)|\{(.*?)\}|\((.*?)\)))?$/);
+    if (!match) return null;
+    const id = match[1], label = (match[2] ?? match[3] ?? match[4] ?? match[5] ?? id).trim();
+    if (!nodes.has(id)) nodes.set(id, {id, label: label || id});
+    return id;
+  };
+  lines.flatMap(line => line.split(';')).forEach(statement => {
+    const line = statement.trim(); if (!line) return;
+    let match = line.match(/^(.+?)\s*(-->|---|==>|-\.->)\s*(?:\|([^|]{0,200})\|\s*)?(.+)$/);
+    let label = match?.[3] || '';
+    if (!match) {
+      match = line.match(/^(.+?)\s+--\s*([^>-]{0,200}?)\s*-->\s*(.+)$/);
+      if (match) label = match[2].trim();
+    }
+    if (match) {
+      const from = token(match[1]), to = token(match[4] || match[3]);
+      if (!from || !to) return;
+      edges.push({from, to, label, arrow: match[2] !== '---'});
+    } else token(line);
+  });
+  if (!nodes.size || nodes.size > 40 || edges.length > 80) return null;
+  return {direction, nodes: [...nodes.values()], edges};
+}
+function directionIsRL(direction) { return String(direction || '').toUpperCase() === 'RL'; }
 function loadQuestionVisual(q, box) {
   const visual = q.visual;
-  if (!visual || !['formula', 'table', 'code', 'diagram'].includes(visual.kind)) return;
+  if (!visual || !['formula', 'table', 'code', 'diagram', 'mermaid'].includes(visual.kind)) return;
   const wrapper = node('div', undefined, 'question-visual');
-  if (visual.kind !== 'diagram') {
+  if (visual.kind !== 'diagram' && visual.kind !== 'mermaid') {
     const pre = node('pre', typeof visual.content === 'string' ? visual.content : JSON.stringify(visual.content, null, 2), 'visual-' + visual.kind);
     if (visual.language) pre.dataset.language = visual.language;
     wrapper.append(pre); box.append(wrapper); return;
   }
-  const content = visual.content;
+  const content = visual.kind === 'mermaid' ? mermaidToDiagram(visual.content) : visual.content;
+  if (!content && visual.kind === 'mermaid') {
+    wrapper.append(node('p', 'Mermaid 시각자료 원문', 'visual-caption'));
+    wrapper.append(node('pre', visual.content || '', 'visual-mermaid'));
+    box.append(wrapper); return;
+  }
   if (!content || !Array.isArray(content.nodes)) return;
   const svg = document.createElementNS(SVG, 'svg');
-  const width = 760, nodeWidth = 220, nodeHeight = 54, gap = 28;
-  svg.setAttribute('viewBox', `0 0 ${width} ${Math.max(120, content.nodes.length * (nodeHeight + gap) + 20)}`);
+  const horizontal = ['LR', 'RL'].includes(String(content.direction || '').toUpperCase());
+  const nodeWidth = 220, nodeHeight = 54, gap = 28;
+  let width = 760, height = Math.max(120, content.nodes.length * (nodeHeight + gap) + 20);
   svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '구조화된 흐름도');
   const positions = new Map();
-  content.nodes.forEach((item, index) => positions.set(item.id, {x: (width - nodeWidth) / 2, y: 10 + index * (nodeHeight + gap)}));
+  const incoming = new Set((content.edges || []).map(edge => edge.to));
+  const children = new Map();
+  (content.edges || []).forEach(edge => { if (!children.has(edge.from)) children.set(edge.from, []); children.get(edge.from).push(edge.to); });
+  const roots = content.nodes.map(item => item.id).filter(id => !incoming.has(id));
+  const levels = [], seen = new Set(); let frontier = roots.length ? roots : [content.nodes[0]?.id];
+  while (frontier.length) { const level = frontier.filter(id => id !== undefined && !seen.has(id)); if (!level.length) break; level.forEach(id => seen.add(id)); levels.push(level); frontier = level.flatMap(id => children.get(id) || []); }
+  content.nodes.forEach(item => { if (!seen.has(item.id)) levels.push([item.id]); });
+  if (horizontal) {
+    width = Math.max(width, levels.length * (nodeWidth + gap) + 40);
+    height = Math.max(height, Math.max(...levels.map(level => level.length), 1) * (nodeHeight + gap) + 20);
+    levels.forEach((level, column) => level.forEach((id, row) => positions.set(id, {
+      x: directionIsRL(content.direction) ? width - nodeWidth - 20 - column * (nodeWidth + gap) : 20 + column * (nodeWidth + gap),
+      y: level.length === 1 ? (height - nodeHeight) / 2 : 10 + row * ((height - nodeHeight - 20) / Math.max(level.length - 1, 1)),
+    })));
+  } else {
+    levels.forEach((level, row) => level.forEach((id, column) => positions.set(id, {
+      x: level.length === 1 ? (width - nodeWidth) / 2 : 20 + column * ((width - nodeWidth - 40) / Math.max(level.length - 1, 1)),
+      y: 10 + row * (nodeHeight + gap),
+    })));
+  }
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  const defs = document.createElementNS(SVG, 'defs'), marker = document.createElementNS(SVG, 'marker');
+  marker.setAttribute('id', 'arrow'); marker.setAttribute('viewBox', '0 0 10 10'); marker.setAttribute('refX', '9'); marker.setAttribute('refY', '5'); marker.setAttribute('markerWidth', '6'); marker.setAttribute('markerHeight', '6'); marker.setAttribute('orient', 'auto-start-reverse');
+  const arrow = document.createElementNS(SVG, 'path'); arrow.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z'); arrow.setAttribute('fill', 'currentColor'); marker.append(arrow); defs.append(marker); svg.append(defs);
   (content.edges || []).forEach(edge => {
     const from = positions.get(edge.from), to = positions.get(edge.to); if (!from || !to) return;
     const line = document.createElementNS(SVG, 'line');
-    line.setAttribute('x1', from.x + nodeWidth / 2); line.setAttribute('y1', from.y + nodeHeight);
-    line.setAttribute('x2', to.x + nodeWidth / 2); line.setAttribute('y2', to.y);
-    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2'); svg.append(line);
-    if (edge.label) { const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', from.x + nodeWidth / 2 + 8); label.setAttribute('y', (from.y + nodeHeight + to.y) / 2); label.textContent = edge.label; svg.append(label); }
+    if (horizontal) {
+      line.setAttribute('x1', from.x + (directionIsRL(content.direction) ? 0 : nodeWidth)); line.setAttribute('y1', from.y + nodeHeight / 2);
+      line.setAttribute('x2', to.x + (directionIsRL(content.direction) ? nodeWidth : 0)); line.setAttribute('y2', to.y + nodeHeight / 2);
+    } else {
+      line.setAttribute('x1', from.x + nodeWidth / 2); line.setAttribute('y1', from.y + nodeHeight);
+      line.setAttribute('x2', to.x + nodeWidth / 2); line.setAttribute('y2', to.y);
+    }
+    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2'); if (edge.arrow !== false) line.setAttribute('marker-end', 'url(#arrow)'); svg.append(line);
+    if (edge.label) { const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', horizontal ? (from.x + to.x + nodeWidth) / 2 : from.x + nodeWidth / 2 + 8); label.setAttribute('y', horizontal ? (from.y + to.y + nodeHeight) / 2 : (from.y + nodeHeight + to.y) / 2); label.textContent = edge.label; svg.append(label); }
   });
   content.nodes.forEach(item => { const pos = positions.get(item.id); const rect = document.createElementNS(SVG, 'rect'); rect.setAttribute('x', pos.x); rect.setAttribute('y', pos.y); rect.setAttribute('width', nodeWidth); rect.setAttribute('height', nodeHeight); rect.setAttribute('rx', '12'); rect.setAttribute('class', 'diagram-node'); svg.append(rect); const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', pos.x + nodeWidth / 2); label.setAttribute('y', pos.y + 33); label.setAttribute('text-anchor', 'middle'); label.textContent = item.label; svg.append(label); });
   wrapper.append(svg); box.append(wrapper);

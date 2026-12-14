@@ -30,6 +30,7 @@ PROMPT = '''역할: 제공된 수업자료로 연습문제를 만들고 채점�
 - 객관식은 중복 없는 선택지와 하나의 정답을 만든다. 단답형은 의미가 같은 표현을 허용하고, 서술형·코딩은 평가 기준별로 판단한다.
 - 순서 배열형은 `blocks`의 각 블록을 한 번씩 올바른 순서로 배치하게 만들고, 정답은 블록 번호 배열로 보관한다.
 - 코딩 자료는 예제 기반 오류 수정이나 실행 결과 예측 문제를 우선한다. 코드를 실행하지 않는다.
+- 그래프·트리·흐름을 실제로 읽어야 하는 문제는 자료에 명시된 노드·간선·방향·가중치만 사용해 `visual.kind: "mermaid"`와 `graph TD` 또는 `flowchart LR` 내용을 붙일 수 있다. 행렬은 table을 우선하며, 정의 문제에 장식용 Mermaid를 붙이지 않는다.
 - 각 문제에는 핵심 개념, 해설, 평가 기준, 실제 자료의 위치와 짧은 원문 근거를 포함한다.
 - 생성 결과는 JSON으로 한 번에 제출한다. 유형에 필요 없는 선택 필드나 빈 배열·빈 문자열은 반복하지 않는다. 해설·힌트·평가 기준은 정답 판단에 필요한 내용만 간결하게 쓰고, 코드·조건·근거는 생략하지 않는다.
 - 개념 중요도는 `importanceBySource`로 출처별로 나눈다. 에타 강의평, AI 평가, 인터넷 평가,
@@ -65,7 +66,43 @@ VISUAL_CUES = (
     'chart', 'screenshot', 'figure', 'visual',
 )
 IMAGE_SOURCES = {'material', 'generated', 'web', 'user'}
-VISUAL_KINDS = {'formula', 'table', 'code', 'diagram'}
+VISUAL_KINDS = {'formula', 'table', 'code', 'diagram', 'mermaid'}
+
+
+def _checked_mermaid(content):
+    """Accept the small, deterministic Mermaid subset rendered by the local exam UI."""
+    if not isinstance(content, str) or not content.strip() or len(content) > 12000:
+        raise ValueError('Mermaid 도식은 1~12000자의 비어 있지 않은 문자열이어야 합니다.')
+    if re.search(r'<\s*(script|iframe|object)\b|https?://|\b(?:click|href|linkStyle|classDef|style)\b|%%\s*\{', content, re.I):
+        raise ValueError('Mermaid 도식에 실행 태그·외부 주소·상호작용 설정을 넣을 수 없습니다.')
+    lines = [line.strip() for line in content.splitlines() if line.strip() and not line.strip().startswith('%%')]
+    if not lines or not re.match(r'^(?:graph|flowchart)\s+(?:TD|TB|BT|LR|RL)\b', lines[0], re.I):
+        raise ValueError('Mermaid 도식은 graph/flowchart와 TD·TB·BT·LR·RL 방향으로 시작해야 합니다.')
+    if any(any(ord(ch) < 32 and ch not in '\t' for ch in line) for line in lines):
+        raise ValueError('Mermaid 도식에 허용되지 않는 제어 문자가 있습니다.')
+    statements = [part.strip() for line in lines[1:] for part in line.split(';') if part.strip()]
+    if not statements or len(statements) > 120:
+        raise ValueError('Mermaid 도식의 문장 수를 확인해주세요.')
+    node_ids, edge_count = set(), 0
+    node_token = re.compile(r'^([A-Za-z][A-Za-z0-9_-]{0,39})(?:\s*(?:\[.*\]|\(\(.*\)\)|\{.*\}|\(.*\)))?$')
+    edge_token = re.compile(r'^(.*?)\s*(?:-->|---|==>|-\.->)\s*(?:\|[^|]{0,200}\|\s*)?(.+)$')
+    for statement in statements:
+        match = edge_token.match(statement)
+        tokens = (match.group(1).strip(), match.group(2).strip()) if match else (statement,)
+        if match:
+            edge_count += 1
+            if edge_count > 80:
+                raise ValueError('Mermaid 도식의 연결선은 80개 이하여야 합니다.')
+        for token in tokens:
+            parsed = node_token.match(token)
+            if not parsed:
+                raise ValueError('Mermaid 노드·연결선 형식을 확인해주세요.')
+            node_ids.add(parsed.group(1))
+            if len(node_ids) > 40:
+                raise ValueError('Mermaid 도식의 노드는 40개 이하여야 합니다.')
+    if not node_ids:
+        raise ValueError('Mermaid 도식에 노드가 없습니다.')
+    return '\n'.join(lines)
 
 
 def study_intent(text):
@@ -400,7 +437,7 @@ def validate_generated(data, state):
         checked_visual = None
         if visual is not None:
             if not isinstance(visual, dict) or visual.get('kind') not in VISUAL_KINDS:
-                raise ValueError('코드화된 시각 요소는 formula, table, code, diagram 중 하나여야 합니다.')
+                raise ValueError('코드화된 시각 요소는 formula, table, code, diagram, mermaid 중 하나여야 합니다.')
             content = visual.get('content')
             if visual['kind'] == 'diagram':
                 if not isinstance(content, dict):
@@ -424,6 +461,8 @@ def validate_generated(data, state):
                         raise ValueError('diagram 연결선의 출발·도착 노드를 확인해주세요.')
                     checked_edges.append({'from': edge['from'], 'to': edge['to'], 'label': str(edge.get('label') or '')[:200]})
                 checked_visual = {'kind': 'diagram', 'content': {'nodes': checked_nodes, 'edges': checked_edges}}
+            elif visual['kind'] == 'mermaid':
+                checked_visual = {'kind': 'mermaid', 'content': _checked_mermaid(content), 'language': 'mermaid'}
             else:
                 if not isinstance(content, str) or not content.strip() or len(content) > 12000:
                     raise ValueError('코드화된 시각 요소의 내용은 1~12000자여야 합니다.')
@@ -460,7 +499,7 @@ def validate_generated(data, state):
         question_text = str(q.get('question') or '').casefold()
         visual_question = any(cue.casefold() in question_text for cue in VISUAL_CUES)
         if visual_question and not resolved_images and not checked_visual:
-            raise ValueError('그림·도표·그래프를 요구하는 문항에는 실제 이미지가 필요합니다.')
+            raise ValueError('그림·도표·그래프를 요구하는 문항에는 실제 이미지가 필요하거나 검증된 시각자료 블록이 필요합니다.')
         if requires_image and not resolved_images:
             raise ValueError('이미지 문항으로 표시했지만 실제 이미지가 연결되지 않았습니다.')
         q['evidence'] = evidence(q.get('evidence'), state['sources'])
@@ -1449,7 +1488,7 @@ class StudySession:
                         'failures': failures, 'truncated': truncated,
                         'answer': '이 자료에서 정리해 둔 핵심 개념을 바로 가져왔어요.',
                         'nextCommands': ['문제 10개 풀기', '문제 20개 풀기(권장)', '개념 다시 설명해줘']}
-        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'requiresImage': False, 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'visual': {'kind': 'formula|table|code|diagram', 'content': '바이너리 이미지 대신 표시할 안전한 구조화 내용', 'language': '선택'}, 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
+        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'requiresImage': False, 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'visual': {'kind': 'formula|table|code|diagram|mermaid', 'content': '바이너리 이미지 대신 표시할 안전한 구조화 내용. Mermaid는 graph TD/LR로 시작', 'language': '선택'}, 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
         if state['settings']['mode'] == 'concepts':
             contract = {'concepts': [{'concept': '개념', 'explanation': '설명', 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}]}
         if schema_only:
@@ -1458,7 +1497,7 @@ class StudySession:
                 'answer': '읽은 자료 범위에서 준비합니다: ' + ', '.join(dict.fromkeys(s['name'] for s in sources)),
                 'failures': failures, 'truncated': truncated,
                 'sourceLocations': [{'resourceId': s['resourceId'], 'name': s['name'], 'location': s['location']} for s in sources],
-                'hostOnly': {'instruction': PROMPT + '\nstudyContext의 메모는 사용자 제공 참고 정보다. 자료 본문 인용과 분리해 사용하고, 메모 자체를 정답 근거로 인용하지 않는다. learningFocus는 먼저 복습할 개념을 정하는 참고 자료이며, SOURCE의 근거가 없으면 새 사실을 만들지 않는다. SOURCE의 images에는 PDF/PPT에서 추출한 이미지 ref가 있다. 그림·도표·그래프·화면처럼 시각 정보가 필요한 문항은 requiresImage=true와 실제 images ref를 함께 제출한다. 이미지가 없으면 텍스트 문제로 대체하지 말고 shortageReason에 적는다. 임의 경로나 확인되지 않은 외부 이미지를 만들지 않는다.',
+                'hostOnly': {'instruction': PROMPT + '\nstudyContext의 메모는 사용자 제공 참고 정보다. 자료 본문 인용과 분리해 사용하고, 메모 자체를 정답 근거로 인용하지 않는다. learningFocus는 먼저 복습할 개념을 정하는 참고 자료이며, SOURCE의 근거가 없으면 새 사실을 만들지 않는다. SOURCE의 images에는 PDF/PPT에서 추출한 이미지 ref가 있다. 그림·도표·그래프·화면처럼 시각 정보가 필요한 문항은 requiresImage=true와 실제 images ref를 함께 제출한다. 원본 이미지가 없어도 자료의 노드·간선·방향이 본문에 명시된 그래프/트리 문제는 visual.kind=mermaid와 graph TD 또는 flowchart LR 형식의 실제 Mermaid 내용을 함께 제출할 수 있다. Mermaid에는 자료에 없는 노드·간선·가중치를 만들지 말고, 행렬은 table을 사용한다. 이미지와 Mermaid 모두 불충분하면 텍스트 문제로 몰래 대체하지 말고 shortageReason에 적는다. 임의 경로나 확인되지 않은 외부 이미지를 만들지 않는다.',
                              'courseName': next((c['name'] for c in self.provider.get_courses(self.user) if c['id'] == state['selection'].get('courseId')), state['selection'].get('attachmentTitle', '첨부 자료')),
                              'settings': state['settings'], 'studyContext': state.get('focusNotes', []), 'learningFocus': learning_focus,
                              'schema': contract, 'SOURCE': sources}}

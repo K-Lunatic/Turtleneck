@@ -173,6 +173,8 @@ a { color: var(--shelf); text-underline-offset: 3px; }
 .question-image figcaption { color: var(--ink-2); font-size: 13px; }
 .question-visual { margin-top: 12px; max-width: 760px; overflow-x: auto; }
 .question-visual pre { margin-top: 0; }
+.question-visual .visual-caption { margin-bottom: 6px; color: var(--ink-2); font-size: 12px; font-weight: 700; }
+.question-visual .visual-mermaid { white-space: pre; border-left: 3px solid var(--shelf); }
 .question-visual svg { display: block; width: 100%; min-width: 420px; color: var(--ink-2); }
 .question-visual .diagram-node { fill: var(--white); stroke: var(--shelf); stroke-width: 2; }
 .question-visual text { fill: currentColor; font: 14px var(--sans); }
