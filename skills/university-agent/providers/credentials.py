@@ -922,6 +922,31 @@ def clear_session(username: str, alias: str | None = None, site: str = DEFAULT_S
         path.unlink(missing_ok=True)
 
 
+
+def forget_account(alias: str, site: str = DEFAULT_SITE) -> None:
+    """Remove one saved school account: its password, saved session and local marker.
+
+    Explicit user action only (the host app's Keychain list). Other profiles and
+    their linked references are left alone.
+    """
+    site, alias = site_key(site), normalize_alias(alias)
+    path = _config_path(site)
+    active, profiles = alias, {}
+    if path.exists():
+        active, profiles, _legacy = _read_accounts(path)
+    username = str((profiles.get(alias) or {}).get("username", ""))
+    if os.name != "nt":
+        for account in {alias, username} - {""}:
+            _delete_keychain_secret(_session_service(site), account)
+        _delete_keychain_secret(_credential_service(site), alias)
+    clear_session(username, alias, site, remove_secret=False)
+    profiles.pop(alias, None)
+    if profiles:
+        _write_accounts(path, active if active in profiles else next(iter(profiles)), profiles, site)
+    else:
+        path.unlink(missing_ok=True)
+    clear_process_secret_cache()
+
 class _DataBlob(ctypes.Structure):
     _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
 
