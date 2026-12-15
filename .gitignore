@@ -31,3 +31,4 @@ dist/
 
 # Rust prototype build output; keep source and Cargo.lock reviewable.
 /experiments/rust-core/target/
+/native/mesh/target/

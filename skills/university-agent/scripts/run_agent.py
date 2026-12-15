@@ -578,6 +578,8 @@ def main() -> None:
     document_parser.add_argument('--section', type=int, default=0, help='읽기 시작 본문 번호, 0부터')
     document_parser.add_argument('--text-offset', type=int, default=0, help='본문 내 문자 시작 위치')
     document_parser.add_argument('--consent', action='store_true', help='사용자가 선택한 자료의 저장·학습 활용 동의')
+    mesh_parser = sub.add_parser('mesh', help='승인한 기기 사이의 제한된 실시간 공유(Mesh) 관리')
+    mesh_parser.add_argument('mesh_args', nargs=argparse.REMAINDER, help='identity, pair-offer, pair-accept, peers, status, peer-pause …')
     args = parser.parse_args()
     try:
         validate_command(args)
@@ -611,6 +613,12 @@ def main() -> None:
             os.environ["TLS_ACCOUNT_ALIAS"] = str(profile["alias"])
         elif args.site or args.account_alias:
             parser.exit(1, '지정한 학교·계정 프로필을 찾지 못했어요. 연결한 사이트와 별칭을 확인해 주세요.\n')
+
+    if args.command == 'mesh':
+        from features import mesh
+        result = mesh.run(list(args.mesh_args))
+        print(json.dumps(redact_output(result), ensure_ascii=False, separators=(',', ':')))
+        sys.exit(0 if result.get('ok') else 1)
 
     if args.command == 'gradkuya':
         result = execute_gradkuya(args)
