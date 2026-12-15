@@ -203,4 +203,6 @@ def format_alerts(data: dict[str, Any], *, changed: bool = True) -> str:
     for item in resource_changes[:5]:
         lines.append(f"\n[새 자료·자료 업데이트] {courses.get(item.get('courseId'), '과목 확인 필요')} · {item.get('title', '수업자료')}")
         lines.append("수업자료 목록이 바뀌었어요. 필요하면 이 자료를 읽고 핵심 개념과 연습문제를 준비할 수 있어요.")
+    if data.get("autonomousPendingCount"):
+        lines.append(f"\n자율강좌 정리 대기 자료: {data['autonomousPendingCount']}개")
     return "\n".join(lines)
