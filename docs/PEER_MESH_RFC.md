@@ -443,3 +443,18 @@ Lapal:
 | 릴레이 | 사용자가 서버를 운영하지 않는다. 후보: iroh의 직접 연결·홀펀칭(공개 자료상 약 70~90% 직접 연결) + n0 공개 릴레이 fallback(무료, 속도 제한, SLA 없음, 공식 문서는 운영 환경 비권장). 공개 릴레이마저 실패하면 `queued`. Tailscale을 이미 쓰는 기기는 tailnet 주소를 그대로 초대 주소로 쓸 수 있다. Slice 3에서 실측 후 확정 |
 | 작업 순서 | Lapal 어댑터 → Vault |
 | Windows | 이번 범위에서 제외, 방학 중 처리 |
+
+## 14. Lapal 어댑터 A-1 (2026-12-15)
+
+peer-notes `macos/Sources/Lapal/Mesh.swift`:
+
+- `MeshService`: 앱 시작 시 identity가 있으면 `turtleneck-mesh serve --listen 0.0.0.0:47801`을 실행하거나 이미 떠 있는 데몬에 붙는다. `mesh.sock` + `app-token`으로 hello, 상태 수신, `pause-all`.
+- 설정 창 `공유` 탭: 이 Mac 설정(키 생성), 노트 하나를 골라 초대 만들기, 초대·응답 붙여넣기, 확인 코드, 기기별 승인/일시정지/재개/제거, 모든 공유 일시정지.
+- 번들: `LAPAL_MESH_BIN`이 있으면 `build-app.sh`가 `Resources/turtleneck-mesh`로 넣고 서명.
+- 검증: Mesh.swift를 단독 하네스로 컴파일해 데몬 실행 → 소켓 연결 → 상태 → 일시정지 왕복 확인. Lapal `checks/run.sh` 통과.
+
+아직 하지 않은 것 (A-2): 받은 이벤트를 노트에 적용하지 않는다(개수만 셈, 메일함 커서 유지). 노트 공유에는 기기 간 노트·페이지·블록 공용 ID 매핑, 최초 스냅샷, `baseHash` 기반 충돌 블록이 필요하다.
+
+### 발견: 키체인 허용 창으로 Lapal 시작이 멈춤
+
+`SessionVault`가 앱 시작 중 메인 스레드에서 `SecItemCopyMatching`을 호출한다. Lapal은 빌드마다 ad-hoc 서명(`codesign --sign -`)되어 서명 해시가 바뀌므로, 이전 빌드에 준 "항상 허용"이 맞지 않아 키체인 허용 창이 다시 뜨고 그동안 앱이 멈춘다. 반복되는 암호 입력 요구의 유력한 원인이다. Vault 단계에서 (1) 시작 경로의 키체인 호출을 비대화형·백그라운드로 바꾸고 (2) 안정적인 서명 신원을 쓰는 방안을 다룬다.
