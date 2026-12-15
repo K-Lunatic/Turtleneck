@@ -125,7 +125,7 @@ function mermaidToDiagram(source) {
   const nodes = new Map(), edges = [];
   const token = raw => {
     const value = String(raw || '').trim();
-    const match = value.match(/^([A-Za-z][A-Za-z0-9_-]{0,39})(?:\s*(?:\[\"?([^\]]*?)\"?\]|\(\((.*?)\)\)|\{(.*?)\}|\((.*?)\)))?$/);
+    const match = value.match(/^([A-Za-z0-9_][A-Za-z0-9_-]{0,39})(?:\s*(?:\[\"?([^\]]*?)\"?\]|\(\((.*?)\)\)|\{(.*?)\}|\((.*?)\)))?$/);
     if (!match) return null;
     const id = match[1], label = (match[2] ?? match[3] ?? match[4] ?? match[5] ?? id).trim();
     if (!nodes.has(id)) nodes.set(id, {id, label: label || id});
@@ -164,52 +164,112 @@ function loadQuestionVisual(q, box) {
     wrapper.append(node('pre', visual.content || '', 'visual-mermaid'));
     box.append(wrapper); return;
   }
-  if (!content || !Array.isArray(content.nodes)) return;
+  if (!content || !Array.isArray(content.nodes) || !content.nodes.length) return;
   const svg = document.createElementNS(SVG, 'svg');
-  const horizontal = ['LR', 'RL'].includes(String(content.direction || '').toUpperCase());
-  const nodeWidth = 220, nodeHeight = 54, gap = 28;
-  let width = 760, height = Math.max(120, content.nodes.length * (nodeHeight + gap) + 20);
-  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '구조화된 흐름도');
-  const positions = new Map();
-  const incoming = new Set((content.edges || []).map(edge => edge.to));
-  const children = new Map();
-  (content.edges || []).forEach(edge => { if (!children.has(edge.from)) children.set(edge.from, []); children.get(edge.from).push(edge.to); });
-  const roots = content.nodes.map(item => item.id).filter(id => !incoming.has(id));
-  const levels = [], seen = new Set(); let frontier = roots.length ? roots : [content.nodes[0]?.id];
-  while (frontier.length) { const level = frontier.filter(id => id !== undefined && !seen.has(id)); if (!level.length) break; level.forEach(id => seen.add(id)); levels.push(level); frontier = level.flatMap(id => children.get(id) || []); }
-  content.nodes.forEach(item => { if (!seen.has(item.id)) levels.push([item.id]); });
-  if (horizontal) {
-    width = Math.max(width, levels.length * (nodeWidth + gap) + 40);
-    height = Math.max(height, Math.max(...levels.map(level => level.length), 1) * (nodeHeight + gap) + 20);
-    levels.forEach((level, column) => level.forEach((id, row) => positions.set(id, {
-      x: directionIsRL(content.direction) ? width - nodeWidth - 20 - column * (nodeWidth + gap) : 20 + column * (nodeWidth + gap),
-      y: level.length === 1 ? (height - nodeHeight) / 2 : 10 + row * ((height - nodeHeight - 20) / Math.max(level.length - 1, 1)),
-    })));
-  } else {
-    levels.forEach((level, row) => level.forEach((id, column) => positions.set(id, {
-      x: level.length === 1 ? (width - nodeWidth) / 2 : 20 + column * ((width - nodeWidth - 40) / Math.max(level.length - 1, 1)),
-      y: 10 + row * (nodeHeight + gap),
-    })));
-  }
+  const layout = diagramLayout(content);
+  const {nodeWidth, nodeHeight, width, height, positions, horizontal} = layout;
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  // Fit the card: shrink a wide diagram to the card's width, but never blow a small one up.
+  svg.style.maxWidth = `${width}px`;
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '구조화된 흐름도');
   const defs = document.createElementNS(SVG, 'defs'), marker = document.createElementNS(SVG, 'marker');
-  marker.setAttribute('id', 'arrow'); marker.setAttribute('viewBox', '0 0 10 10'); marker.setAttribute('refX', '9'); marker.setAttribute('refY', '5'); marker.setAttribute('markerWidth', '6'); marker.setAttribute('markerHeight', '6'); marker.setAttribute('orient', 'auto-start-reverse');
+  marker.setAttribute('id', 'arrow'); marker.setAttribute('viewBox', '0 0 10 10'); marker.setAttribute('refX', '9'); marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '6'); marker.setAttribute('markerHeight', '6'); marker.setAttribute('orient', 'auto-start-reverse');
   const arrow = document.createElementNS(SVG, 'path'); arrow.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z'); arrow.setAttribute('fill', 'currentColor'); marker.append(arrow); defs.append(marker); svg.append(defs);
+  const rl = directionIsRL(content.direction);
   (content.edges || []).forEach(edge => {
     const from = positions.get(edge.from), to = positions.get(edge.to); if (!from || !to) return;
     const line = document.createElementNS(SVG, 'line');
     if (horizontal) {
-      line.setAttribute('x1', from.x + (directionIsRL(content.direction) ? 0 : nodeWidth)); line.setAttribute('y1', from.y + nodeHeight / 2);
-      line.setAttribute('x2', to.x + (directionIsRL(content.direction) ? nodeWidth : 0)); line.setAttribute('y2', to.y + nodeHeight / 2);
+      line.setAttribute('x1', from.x + (rl ? 0 : nodeWidth)); line.setAttribute('y1', from.y + nodeHeight / 2);
+      line.setAttribute('x2', to.x + (rl ? nodeWidth : 0)); line.setAttribute('y2', to.y + nodeHeight / 2);
     } else {
       line.setAttribute('x1', from.x + nodeWidth / 2); line.setAttribute('y1', from.y + nodeHeight);
       line.setAttribute('x2', to.x + nodeWidth / 2); line.setAttribute('y2', to.y);
     }
-    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2'); if (edge.arrow !== false) line.setAttribute('marker-end', 'url(#arrow)'); svg.append(line);
-    if (edge.label) { const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', horizontal ? (from.x + to.x + nodeWidth) / 2 : from.x + nodeWidth / 2 + 8); label.setAttribute('y', horizontal ? (from.y + to.y + nodeHeight) / 2 : (from.y + nodeHeight + to.y) / 2); label.textContent = edge.label; svg.append(label); }
+    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2');
+    if (edge.arrow !== false) line.setAttribute('marker-end', 'url(#arrow)');
+    svg.append(line);
+    if (edge.label) {
+      const label = document.createElementNS(SVG, 'text');
+      label.setAttribute('x', horizontal ? (from.x + to.x + nodeWidth) / 2 : (from.x + to.x + nodeWidth) / 2 + 6);
+      label.setAttribute('y', horizontal ? (from.y + to.y + nodeHeight) / 2 - 6 : (from.y + nodeHeight + to.y) / 2);
+      label.setAttribute('text-anchor', horizontal ? 'middle' : 'start');
+      label.setAttribute('class', 'edge-label');
+      label.textContent = edge.label; svg.append(label);
+    }
   });
-  content.nodes.forEach(item => { const pos = positions.get(item.id); const rect = document.createElementNS(SVG, 'rect'); rect.setAttribute('x', pos.x); rect.setAttribute('y', pos.y); rect.setAttribute('width', nodeWidth); rect.setAttribute('height', nodeHeight); rect.setAttribute('rx', '12'); rect.setAttribute('class', 'diagram-node'); svg.append(rect); const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', pos.x + nodeWidth / 2); label.setAttribute('y', pos.y + 33); label.setAttribute('text-anchor', 'middle'); label.textContent = item.label; svg.append(label); });
+  content.nodes.forEach(item => {
+    const pos = positions.get(item.id); if (!pos) return;
+    const rect = document.createElementNS(SVG, 'rect');
+    rect.setAttribute('x', pos.x); rect.setAttribute('y', pos.y); rect.setAttribute('width', nodeWidth); rect.setAttribute('height', nodeHeight);
+    rect.setAttribute('rx', String(Math.min(12, nodeHeight / 2))); rect.setAttribute('class', 'diagram-node'); svg.append(rect);
+    const label = document.createElementNS(SVG, 'text');
+    label.setAttribute('x', pos.x + nodeWidth / 2); label.setAttribute('y', pos.y + nodeHeight / 2);
+    label.setAttribute('text-anchor', 'middle'); label.setAttribute('dominant-baseline', 'central');
+    label.textContent = item.label ?? item.id; svg.append(label);
+  });
   wrapper.append(svg); box.append(wrapper);
+}
+// Approximate rendered width of a label at the 14px diagram font: wide (Hangul, CJK) vs narrow characters.
+function labelWidth(text) {
+  return [...String(text ?? '')].reduce((sum, ch) => sum + (ch.codePointAt(0) > 0x2e7f ? 15 : 8.5), 0);
+}
+// Node size and positions sized to the diagram itself, not a fixed 760px canvas with 220px boxes: a
+// five-node graph of single digits used to be 1280px wide and scrolled sideways inside the card.
+function diagramLayout(content) {
+  const horizontal = ['LR', 'RL'].includes(String(content.direction || '').toUpperCase());
+  const given = key => Number.isFinite(Number(content[key])) ? Number(content[key]) : null;
+  const longest = Math.max(...content.nodes.map(item => labelWidth(item.label ?? item.id)));
+  const nodeWidth = given('nodeWidth') ?? Math.round(Math.min(220, Math.max(48, longest + 28)));
+  const nodeHeight = given('nodeHeight') ?? 44;
+  // Room between columns for the longest edge label, so a label never runs into a box.
+  const edgeLabel = Math.max(0, ...(content.edges || []).map(edge => labelWidth(edge.label || '')));
+  const hgap = horizontal ? Math.max(48, Math.round(edgeLabel) + 24) : 48, vgap = 36, pad = 20;
+  const positions = new Map();
+  // Questions may carry their own coordinates (graph exercises): keep them, size the canvas around them.
+  if (content.nodes.every(item => Number.isFinite(Number(item.x)) && Number.isFinite(Number(item.y)))) {
+    content.nodes.forEach(item => positions.set(item.id, {x: Number(item.x), y: Number(item.y)}));
+    const xs = content.nodes.map(item => Number(item.x)), ys = content.nodes.map(item => Number(item.y));
+    return {nodeWidth, nodeHeight, horizontal, positions,
+      width: given('width') ?? Math.max(...xs) + nodeWidth + pad,
+      height: given('height') ?? Math.max(...ys) + nodeHeight + pad};
+  }
+  // Otherwise lay a tree out by levels along its directed edges.
+  const edges = Array.isArray(content.edges) ? content.edges : [];
+  const incoming = new Set(edges.map(edge => edge.to));
+  const children = new Map();
+  edges.forEach(edge => { if (!children.has(edge.from)) children.set(edge.from, []); children.get(edge.from).push(edge.to); });
+  const roots = content.nodes.map(item => item.id).filter(id => !incoming.has(id));
+  const levels = [], seen = new Set();
+  let frontier = roots.length ? roots : [content.nodes[0].id];
+  while (frontier.length) {
+    const level = [...new Set(frontier)].filter(id => id !== undefined && !seen.has(id));
+    if (!level.length) break;
+    level.forEach(id => seen.add(id)); levels.push(level);
+    frontier = level.flatMap(id => children.get(id) || []);
+  }
+  content.nodes.forEach(item => { if (!seen.has(item.id)) { seen.add(item.id); levels.push([item.id]); } });
+  const widest = Math.max(...levels.map(level => level.length));
+  const along = (count, size, gap) => count * size + (count - 1) * gap;
+  if (horizontal) {
+    const width = along(levels.length, nodeWidth, hgap) + 2 * pad, height = along(widest, nodeHeight, vgap) + 2 * pad;
+    const rl = directionIsRL(content.direction);
+    levels.forEach((level, column) => {
+      const top = (height - along(level.length, nodeHeight, vgap)) / 2;
+      level.forEach((id, row) => positions.set(id, {
+        x: rl ? width - pad - nodeWidth - column * (nodeWidth + hgap) : pad + column * (nodeWidth + hgap),
+        y: top + row * (nodeHeight + vgap),
+      }));
+    });
+    return {nodeWidth, nodeHeight, horizontal, positions, width, height};
+  }
+  const width = along(widest, nodeWidth, hgap) + 2 * pad, height = along(levels.length, nodeHeight, vgap) + 2 * pad;
+  levels.forEach((level, row) => {
+    const left = (width - along(level.length, nodeWidth, hgap)) / 2;
+    level.forEach((id, column) => positions.set(id, {x: left + column * (nodeWidth + hgap), y: pad + row * (nodeHeight + vgap)}));
+  });
+  return {nodeWidth, nodeHeight, horizontal, positions, width, height};
 }
 // A saved choice is an option number or the option text.
 function chosen(q) {
