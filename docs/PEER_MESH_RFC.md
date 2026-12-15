@@ -458,3 +458,20 @@ peer-notes `macos/Sources/Lapal/Mesh.swift`:
 ### 발견: 키체인 허용 창으로 Lapal 시작이 멈춤
 
 `SessionVault`가 앱 시작 중 메인 스레드에서 `SecItemCopyMatching`을 호출한다. Lapal은 빌드마다 ad-hoc 서명(`codesign --sign -`)되어 서명 해시가 바뀌므로, 이전 빌드에 준 "항상 허용"이 맞지 않아 키체인 허용 창이 다시 뜨고 그동안 앱이 멈춘다. 반복되는 암호 입력 요구의 유력한 원인이다. Vault 단계에서 (1) 시작 경로의 키체인 호출을 비대화형·백그라운드로 바꾸고 (2) 안정적인 서명 신원을 쓰는 방안을 다룬다.
+
+## 15. Lapal A-2 노트 공유 + B 진행 (2026-12-15)
+
+**A-2** (peer-notes `core/src/mesh_share.rs`, `Mesh.swift`):
+
+- 공유 노트의 페이지·블록에 기기 독립 키(`<만든 기기>:p<id>` / `:b<id>`)를 주고, 기기마다 `mesh-shares.json`에 키 → 로컬 ID를 기록한다.
+- 보내기: 2초마다 공유 노트를 마지막 교환 상태와 비교해 바뀐 페이지만 `page.sync`(블록 순서 + 바뀐 블록 내용 + `baseHash`, 일반 페이지의 필기)로 발행.
+- 받기: 메일함 순서대로 적용하고 위치(커서)를 기기 ID별로 저장. 적용한 페이지는 `notes/mcp-edits.jsonl`에 기록해 열린 편집기가 다시 읽는다.
+- 충돌: 보낸 쪽의 `baseHash`가 내 현재 내용과 같을 때만 덮어쓴다. 아니면 양쪽이 같은 승자(내용 해시가 큰 쪽)를 제자리에 두고 다른 버전을 같은 파생 키(`<블록 키>~<해시>`)로 바로 뒤에 남긴다. 동시에 보내도 두 기기가 같은 결과로 수렴하고 중복이 생기지 않는다.
+- 검증: cargo 단위 테스트 4개(왕복·삭제·순차 충돌·교차 충돌·필기), 하네스로 Mesh.swift 두 인스턴스를 실제 데몬 두 개에 붙인 종단 테스트(최초 사본 즉시, 반대 방향 수정 약 2초, 교차 충돌 1초 내 수렴, 이후 재전송 없음) 2회 통과.
+- 아직 없음: PDF·이미지 바탕 파일 전송(asset slice), 페이지 삭제 전파, 200 KiB 넘는 페이지 분할, 필기 동시 수정 병합(이 기기 필기 유지).
+
+**B 키체인** (peer-notes `SessionVault.swift`, `Keychain.swift`; Turtleneck PR #14 `vault_cli.py`):
+
+- 시작·자동 저장 경로는 `SecKeychainSetUserInteractionAllowed(false)`로 허용 창 없이 읽고, "키체인 접근 허용" 버튼만 창을 띄운다. `LAContext.interactionNotAllowed`와 `kSecUseAuthenticationUIFail`은 로그인 키체인의 앱별 허용 창을 막지 못함을 실험으로 확인했다.
+- 자체 서명 인증서로 서명을 고정해도 팀 ID가 없으면 키체인 항목이 바이너리 해시 단위로 묶여 빌드마다 다시 묻는다(실험 확인). Apple 개발 인증서(팀 ID)가 근본 해결이며 Touch ID 보호 키체인 항목의 전제다.
+- 키체인 탭: Lapal·터틀넥 항목을 속성만으로 나열, 학교 계정 추가(stdin → 터틀넥 저장), 삭제(학교 계정은 터틀넥 `forget_account`, 나머지는 `/usr/bin/security`). 추가·삭제와 Mesh의 초대·수락·승인·재개는 Touch ID 또는 Mac 암호를 요구한다.
