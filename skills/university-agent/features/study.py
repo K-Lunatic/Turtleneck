@@ -585,11 +585,19 @@ def _prepare_positions(items):
             correct = [blocks[i] for i in indices]
             shuffled = list(blocks)
             rng.shuffle(shuffled)
-            if shuffled == correct:
+            if len(blocks) > 2 and shuffled == correct:
                 shuffled = shuffled[1:] + shuffled[:1]
             q['blocks'] = shuffled
             q['answer'] = json.dumps([shuffled.index(x) for x in correct])
         if q.get('responseFormat') == 'choice':
+            # Positional combinations and explanations must retain their original meaning.
+            fields = [q.get(k) or '' for k in ('question', 'hint', 'explanation')]
+            if any(re.search(r'[①-⑳]|\d+\s*번|(?:option|choice)\s*[a-z0-9]\b', text, re.I)
+                   for text in fields + q['options']):
+                continue
+            if any(re.search(r'위의? (?:모두|보기)|모두 (?:옳|맞|틀)|(?:all|none|both) of', text, re.I)
+                   for text in q['options']):
+                continue
             groups.setdefault(len(q['options']), []).append(q)
     for n, group in groups.items():
         if len(group) < n:

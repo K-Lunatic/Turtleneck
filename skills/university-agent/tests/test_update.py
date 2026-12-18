@@ -152,3 +152,10 @@ class OptInTests(unittest.TestCase):
                 sys, 'argv', ['update_turtleneck.py','--auto']), redirect_stdout(io.StringIO()):
             self.assertEqual(update_turtleneck.main(), 0)
             apply.assert_called_once_with(force=False)
+
+    def test_persistent_opt_in_and_out(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(update_turtleneck, 'package_root', return_value=Path(folder)), redirect_stdout(io.StringIO()):
+            for flag, expected in [('--enable-auto', True), ('--disable-auto', False)]:
+                with patch.object(sys, 'argv', ['update_turtleneck.py', flag]):
+                    self.assertEqual(update_turtleneck.main(), 0)
+                self.assertEqual((Path(folder) / '.turtleneck-auto-update').is_file(), expected)

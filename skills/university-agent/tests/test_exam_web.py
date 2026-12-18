@@ -593,3 +593,9 @@ class PositionRegressionTests(unittest.TestCase):
         submitted = json.dumps([order['blocks'].index(b) for b in 'CAB'])
         self.assertEqual(_auto_web_result(order, submitted), ('correct', 'C → A → B'))
         self.assertEqual(_auto_web_result(order, '[0,0,0]')[0], 'incorrect')
+
+    def test_position_references_stay_intact(self):
+        from features.study import _prepare_positions
+        qs = [dict(responseFormat='choice', options=list('ABCD'), answer='A', explanation='1번이 옳다') for _ in range(8)]
+        _prepare_positions(qs)
+        self.assertTrue(all(q['options'] == list('ABCD') for q in qs))

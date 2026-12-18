@@ -8,7 +8,7 @@ on:
       release_tag:
         description: Existing or new release tag to update
         required: true
-        default: v0.6.10
+        default: v0.6.11
       publish:
         description: Publish the generated artifacts as a GitHub Release
         required: true
@@ -182,7 +182,9 @@ jobs:
           with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as bundle:
               for base in (Path('skills/university-agent'), Path('packaging/install-macos.command'),
                            Path('packaging/install-windows.ps1'), Path('packaging/README.md'),
-                           Path('plugin.json'), Path('.claude-plugin')):
+                           Path('plugin.json'), Path('.claude-plugin'), Path('.codex-plugin/plugin.json'),
+                           Path('University Agent.command'), Path('University Agent.bat'), Path('server'),
+                           Path('run_with_python.command'), Path('run_with_python.bat'), Path('LICENSE')):
                   if base.is_file():
                       bundle.write(base, f'{root_name}/{base.as_posix()}')
                   elif base.is_dir():
