@@ -129,7 +129,7 @@ function loadQuestionImages(q, box) {
 // script. Unsupported syntax is still shown as readable Mermaid source.
 function mermaidToDiagram(source) {
   if (typeof source !== 'string') return null;
-  const lines = source.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('%%'));
+  const lines = source.replace(/^(\s*(?:graph|flowchart)\s+(?:TD|TB|BT|LR|RL))\s*;/i, '$1\n').split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('%%'));
   const header = lines.shift()?.match(/^(?:graph|flowchart)\s+(TD|TB|BT|LR|RL)\b/i);
   if (!header) return null;
   const direction = header[1].toUpperCase();
@@ -139,11 +139,24 @@ function mermaidToDiagram(source) {
     const match = value.match(/^([A-Za-z0-9_][A-Za-z0-9_-]{0,39})(?:\s*(?:\[\"?([^\]]*?)\"?\]|\(\((.*?)\)\)|\{(.*?)\}|\((.*?)\)))?$/);
     if (!match) return null;
     const id = match[1], label = (match[2] ?? match[3] ?? match[4] ?? match[5] ?? id).trim();
-    if (!nodes.has(id)) nodes.set(id, {id, label: label || id});
+    if (!nodes.has(id) || label !== id) nodes.set(id, {id, label: label || id});
     return id;
   };
+  let invalid = false;
   lines.flatMap(line => line.split(';')).forEach(statement => {
     const line = statement.trim(); if (!line) return;
+    const chain = line.split(/\s*(-->|---|==>|-\.->)\s*/);
+    if (chain.length >= 5) {
+      let from = token(chain[0]);
+      for (let i = 1; i < chain.length; i += 2) {
+        const part = chain[i+1].match(/^(?:\|([^|]*)\|\s*)?(.+)$/);
+        const to = part && token(part[2]);
+        if (!from || !to) { invalid = true; return; }
+        edges.push({from, to, label: part[1] || '', arrow: chain[i] !== '---'});
+        from = to;
+      }
+      return;
+    }
     let match = line.match(/^(.+?)\s*(-->|---|==>|-\.->)\s*(?:\|([^|]{0,200})\|\s*)?(.+)$/);
     let label = match?.[3] || '';
     if (!match) {
@@ -152,11 +165,11 @@ function mermaidToDiagram(source) {
     }
     if (match) {
       const from = token(match[1]), to = token(match[4] || match[3]);
-      if (!from || !to) return;
+      if (!from || !to) { invalid = true; return; }
       edges.push({from, to, label, arrow: match[2] !== '---'});
     } else token(line);
   });
-  if (!nodes.size || nodes.size > 40 || edges.length > 80) return null;
+  if (invalid || !nodes.size || nodes.size > 40 || edges.length > 80) return null;
   return {direction, nodes: [...nodes.values()], edges};
 }
 function directionIsRL(direction) { return String(direction || '').toUpperCase() === 'RL'; }
@@ -191,13 +204,12 @@ function loadQuestionVisual(q, box) {
   (content.edges || []).forEach(edge => {
     const from = positions.get(edge.from), to = positions.get(edge.to); if (!from || !to) return;
     const line = document.createElementNS(SVG, 'line');
-    if (horizontal) {
-      line.setAttribute('x1', from.x + (rl ? 0 : nodeWidth)); line.setAttribute('y1', from.y + nodeHeight / 2);
-      line.setAttribute('x2', to.x + (rl ? nodeWidth : 0)); line.setAttribute('y2', to.y + nodeHeight / 2);
-    } else {
-      line.setAttribute('x1', from.x + nodeWidth / 2); line.setAttribute('y1', from.y + nodeHeight);
-      line.setAttribute('x2', to.x + nodeWidth / 2); line.setAttribute('y2', to.y);
-    }
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const inset = Math.min(.5, .5 / Math.max(Math.abs(dx)/nodeWidth, Math.abs(dy)/nodeHeight));
+    line.setAttribute('x1', from.x + nodeWidth/2 + dx*inset);
+    line.setAttribute('y1', from.y + nodeHeight/2 + dy*inset);
+    line.setAttribute('x2', to.x + nodeWidth/2 - dx*inset);
+    line.setAttribute('y2', to.y + nodeHeight/2 - dy*inset);
     line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2');
     if (edge.arrow !== false) line.setAttribute('marker-end', 'url(#arrow)');
     svg.append(line);
@@ -248,6 +260,15 @@ function diagramLayout(content) {
   }
   // Otherwise lay a tree out by levels along its directed edges.
   const edges = Array.isArray(content.edges) ? content.edges : [];
+  if (content.nodes.length >= 3 && edges.length >= content.nodes.length) {
+    const n = content.nodes.length;
+    const radius = Math.ceil(Math.hypot(nodeWidth+hgap, nodeHeight+vgap)/(2*Math.sin(Math.PI/n)));
+    content.nodes.forEach((item, i) => {
+      const angle = 2*Math.PI*i/n - Math.PI/2;
+      positions.set(item.id, {x: pad+radius*(1+Math.cos(angle)), y: pad+radius*(1+Math.sin(angle))});
+    });
+    return {nodeWidth, nodeHeight, horizontal, positions, width: 2*(pad+radius)+nodeWidth, height: 2*(pad+radius)+nodeHeight};
+  }
   const incoming = new Set(edges.map(edge => edge.to));
   const children = new Map();
   edges.forEach(edge => { if (!children.has(edge.from)) children.set(edge.from, []); children.get(edge.from).push(edge.to); });
@@ -416,7 +437,7 @@ function options(q, feedback) {
 function orderingInput(q, index) {
   const wrap = node('div', undefined, 'ordering-input'), help = node('p', '블록을 끌어 순서 칸에 놓거나, 블록과 칸을 차례로 눌러 주세요.', 'ordering-help');
   const bank = node('div', undefined, 'ordering-bank'), slots = node('ol', undefined, 'ordering-slots');
-  let order = orderingValue(q).filter(item => Number.isInteger(item) && item >= 0 && item < q.blocks.length);
+  let order = orderingValue(q).map(item => Number.isInteger(item) && item >= 0 && item < q.blocks.length ? item : null);
   order = Array.from({length: q.blocks.length}, (_, slot) => order[slot] ?? null);
   let selected = -1, dragging = -1;
   const save = () => setDraft(q, JSON.stringify(order));

@@ -248,7 +248,7 @@ class ExamWebTests(ProjectTestBase):
         s.call({'action': 'start_exam', 'examId': public['examId']})
         public = s.call({'action': 'web_status'})
         self.assertEqual(public['questions'][0]['responseFormat'], 'ordering')
-        self.assertEqual(public['questions'][0]['blocks'], q['blocks'])
+        self.assertCountEqual(public['questions'][0]['blocks'], q['blocks'])
         draft = s.call({'action': 'draft', 'examId': public['examId'], 'revision': 0,
                         'answers': {'q1': '[2,1,0]'}})
         self.assertEqual(draft['drafts']['q1'], '[2,1,0]')
@@ -581,3 +581,15 @@ class ExamWebTests(ProjectTestBase):
         path.write_text(json.dumps(event, ensure_ascii=False), encoding='utf-8')
         result = self.cli('study', '--conversation', 'exam', '--event-file', str(path))
         self.assertEqual(result['summary']['score'], 0)
+
+class PositionRegressionTests(unittest.TestCase):
+    def test_positions_and_order(self):
+        from features.study import _prepare_positions, _auto_web_result
+        questions = [dict(responseFormat='choice', options=list('ABCD'), answer='A') for _ in range(12)]
+        order = dict(responseFormat='ordering', blocks=list('ABC'), answer='[3,1,2]')
+        _prepare_positions(questions + [order])
+        self.assertCountEqual([q['options'].index('A') for q in questions], list(range(4))*3)
+        self.assertNotEqual(order['blocks'], list('CAB'))
+        submitted = json.dumps([order['blocks'].index(b) for b in 'CAB'])
+        self.assertEqual(_auto_web_result(order, submitted), ('correct', 'C → A → B'))
+        self.assertEqual(_auto_web_result(order, '[0,0,0]')[0], 'incorrect')

@@ -144,3 +144,11 @@ class UpdateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OptInTests(unittest.TestCase):
+    def test_startup_install(self):
+        with patch.dict(update_turtleneck.os.environ, {'TURTLENECK_AUTO_UPDATE':'1'}), patch.object(
+                update_turtleneck, 'apply_update', return_value={'status':'UPDATED','message':'ok'}) as apply, patch.object(
+                sys, 'argv', ['update_turtleneck.py','--auto']), redirect_stdout(io.StringIO()):
+            self.assertEqual(update_turtleneck.main(), 0)
+            apply.assert_called_once_with(force=False)

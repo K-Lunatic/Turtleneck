@@ -224,14 +224,14 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="터틀넥 버전 확인 및 명시적 업데이트")
-    parser.add_argument("--auto", action="store_true", help="새 버전만 확인합니다 (자동 덮어쓰기는 하지 않음)")
+    parser.add_argument("--auto", action="store_true", help="기본은 확인만, TURTLENECK_AUTO_UPDATE=1이면 정식 릴리스 적용")
     parser.add_argument("--apply", action="store_true", help="확인된 새 버전을 명시적으로 적용")
     parser.add_argument("--force", action="store_true", help="캐시를 무시하고 버전 확인")
     args = parser.parse_args()
     if args.auto and args.apply:
         parser.error("--auto와 --apply는 함께 사용할 수 없습니다.")
-    # Automatic startup checks must not replace executable code. Applying is an explicit action.
-    result = apply_update(force=args.force) if args.apply else check(force=args.force)
+    # Automatic installation requires explicit opt-in.
+    result = apply_update(force=args.force) if args.apply or (args.auto and os.environ.get("TURTLENECK_AUTO_UPDATE") == "1") else check(force=args.force)
     print(result["message"])
     return 0 if result["status"] not in {"FAILED", "UNAVAILABLE"} else 1
 

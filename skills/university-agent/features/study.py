@@ -553,7 +553,56 @@ def score_percent(state):
     return min(100, max(0, round(raw_score / total_points * 100, 2)))
 
 
+def _order_indices(answer, count):
+    try:
+        values = json.loads(answer)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(values, list) or len(values) != count or any(type(i) is not int for i in values):
+        return None
+    if sorted(values) == list(range(1, count + 1)):
+        return [i - 1 for i in values]
+    return values if sorted(values) == list(range(count)) else None
+
+
+def _prepare_positions(items):
+    rng = random.SystemRandom()
+    groups = {}
+    for q in items:
+        if q.get('responseFormat') == 'ordering':
+            blocks = q['blocks']
+            indices = _order_indices(q['answer'], len(blocks))
+            if indices is None:
+                raise ValueError('순서형 정답은 모든 블록 번호를 한 번씩 넣은 JSON 배열이어야 합니다.')
+            correct = [blocks[i] for i in indices]
+            shuffled = list(blocks)
+            rng.shuffle(shuffled)
+            if shuffled == correct:
+                shuffled = shuffled[1:] + shuffled[:1]
+            q['blocks'] = shuffled
+            q['answer'] = json.dumps([shuffled.index(x) for x in correct])
+        if q.get('responseFormat') == 'choice':
+            groups.setdefault(len(q['options']), []).append(q)
+    for n, group in groups.items():
+        if len(group) < n:
+            continue
+        positions = list(range(n))
+        rng.shuffle(positions)
+        targets = [positions[i % n] for i in range(len(group))]
+        rng.shuffle(targets)
+        for q, target in zip(group, targets):
+            options = list(q['options'])
+            options.remove(q['answer'])
+            rng.shuffle(options)
+            options.insert(target, q['answer'])
+            q['options'] = options
+
+
 def _feedback_answer(question):
+    if question.get('responseFormat') == 'ordering':
+        indices = _order_indices(question['answer'], len(question['blocks']))
+        if indices is not None:
+            return ' → '.join(question['blocks'][i] for i in indices)
     if question.get('responseFormat') == 'multi_choice':
         return ', '.join(question.get('correctAnswers') or [question['answer']])
     return question['answer']
@@ -579,7 +628,8 @@ def _auto_web_result(question, submitted):
             correct = selected == set(question.get('correctAnswers') or [question['answer']])
     elif response_format == 'ordering':
         try:
-            correct = json.loads(submitted or '[]') == json.loads(question['answer'])
+            expected = _order_indices(question['answer'], len(question['blocks']))
+            correct = expected is not None and _order_indices(submitted, len(expected)) == expected
         except (TypeError, ValueError):
             correct = False
     elif question.get('acceptedAnswers'):
@@ -1348,6 +1398,7 @@ class StudySession:
             if not items:
                 state.update(phase='finished', questions=[], history=[], shortageReason=event['data']['shortageReason'])
                 return {'status': 'insufficient', 'answer': '읽은 자료로 근거 있는 문제를 만들 수 없습니다. 다른 자료를 선택하거나 파일을 첨부해주세요.', 'reason': event['data']['shortageReason']}
+            _prepare_positions(items)
             state.update(phase='question', webStarted=False, questions=items, index=0, history=[], hinted=False,
                          hintedIds=[], examId=secrets.token_hex(12), drafts={}, immediateFeedback=True,
                          webFeedback=[], webAnsweredIds=[], draftRevision=0)

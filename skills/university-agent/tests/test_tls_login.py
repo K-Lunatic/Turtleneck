@@ -92,7 +92,12 @@ class TlsLoginTests(unittest.TestCase):
                 credentials.save_session('student', jar)
                 self.assertEqual(credentials.load(), ('student', 'secret'))
                 restored = credentials.load_session('student')
-            self.assertIn((credentials.SERVICE, 'default'), store)
+            if os.name == 'nt':
+                self.assertEqual(store, {})
+                self.assertNotIn('combined-cookie', marker.read_text(encoding='utf-8'))
+                self.assertNotIn('secret', config.read_text(encoding='utf-8'))
+            else:
+                self.assertIn((credentials.SERVICE, 'default'), store)
             self.assertNotIn((credentials.SESSION_SERVICE, 'default'), store)
             self.assertEqual(next(iter(restored)).value, 'combined-cookie')
 

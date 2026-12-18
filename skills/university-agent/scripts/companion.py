@@ -694,7 +694,12 @@ def main(argv=None) -> int:
     parser.add_argument("--uninstall-startup", action="store_true", help="보조 앱 자동 시작 해제")
     args = parser.parse_args(argv)
     if args.status:
-        print(json.dumps(snapshot(), ensure_ascii=False))
+        payload = json.dumps(snapshot(), ensure_ascii=True)
+        if sys.stdout is None and os.environ.get("TURTLENECK_STATUS_FILE"):
+            with Path(os.environ["TURTLENECK_STATUS_FILE"]).open("x", encoding="utf-8") as output:
+                output.write(payload)
+        else:
+            print(payload)
         return 0
     if args.dashboard:
         dashboard = DashboardServer()
