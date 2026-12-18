@@ -75,6 +75,7 @@ def _checked_mermaid(content):
         raise ValueError('Mermaid 도식은 1~12000자의 비어 있지 않은 문자열이어야 합니다.')
     if re.search(r'<\s*(script|iframe|object)\b|https?://|\b(?:click|href|linkStyle|classDef|style)\b|%%\s*\{', content, re.I):
         raise ValueError('Mermaid 도식에 실행 태그·외부 주소·상호작용 설정을 넣을 수 없습니다.')
+    content = re.sub(r'^(\s*(?:graph|flowchart)\s+(?:TD|TB|BT|LR|RL))\s*;', r'\1\n', content, flags=re.I)
     lines = [line.strip() for line in content.splitlines() if line.strip() and not line.strip().startswith('%%')]
     if not lines or not re.match(r'^(?:graph|flowchart)\s+(?:TD|TB|BT|LR|RL)\b', lines[0], re.I):
         raise ValueError('Mermaid 도식은 graph/flowchart와 TD·TB·BT·LR·RL 방향으로 시작해야 합니다.')
@@ -84,13 +85,12 @@ def _checked_mermaid(content):
     if not statements or len(statements) > 120:
         raise ValueError('Mermaid 도식의 문장 수를 확인해주세요.')
     node_ids, edge_count = set(), 0
-    node_token = re.compile(r'^([A-Za-z][A-Za-z0-9_-]{0,39})(?:\s*(?:\[.*\]|\(\(.*\)\)|\{.*\}|\(.*\)))?$')
-    edge_token = re.compile(r'^(.*?)\s*(?:-->|---|==>|-\.->)\s*(?:\|[^|]{0,200}\|\s*)?(.+)$')
+    node_token = re.compile(r'^([A-Za-z0-9_][A-Za-z0-9_-]{0,39})(?:\s*(?:\[.*\]|\(\(.*\)\)|\{.*\}|\(.*\)))?$')
+    edge_token = re.compile(r'\s*(?:-->|---|==>|-\.->)\s*(?:\|[^|]{0,200}\|\s*)?')
     for statement in statements:
-        match = edge_token.match(statement)
-        tokens = (match.group(1).strip(), match.group(2).strip()) if match else (statement,)
-        if match:
-            edge_count += 1
+        tokens = edge_token.split(statement)
+        if len(tokens) > 1:
+            edge_count += len(tokens) - 1
             if edge_count > 80:
                 raise ValueError('Mermaid 도식의 연결선은 80개 이하여야 합니다.')
         for token in tokens:
@@ -454,13 +454,21 @@ def validate_generated(data, state):
                         raise ValueError('diagram 노드 id/label을 확인해주세요.')
                     node_ids.add(node['id'])
                     checked_nodes.append({'id': node['id'], 'label': node['label'][:200]})
+                    for key in ('x', 'y'):
+                        if type(node.get(key)) in (int, float) and 0 <= node[key] <= 10000:
+                            checked_nodes[-1][key] = node[key]
                 checked_edges = []
                 for edge in edges:
                     if (not isinstance(edge, dict) or edge.get('from') not in node_ids or edge.get('to') not in node_ids
                             or (edge.get('label') is not None and (not isinstance(edge['label'], str) or len(edge['label']) > 200))):
                         raise ValueError('diagram 연결선의 출발·도착 노드를 확인해주세요.')
                     checked_edges.append({'from': edge['from'], 'to': edge['to'], 'label': str(edge.get('label') or '')[:200]})
-                checked_visual = {'kind': 'diagram', 'content': {'nodes': checked_nodes, 'edges': checked_edges}}
+                    if type(edge.get('arrow')) is bool:
+                        checked_edges[-1]['arrow'] = edge['arrow']
+                diagram = {'nodes': checked_nodes, 'edges': checked_edges}
+                if content.get('direction') in ('TD','TB','BT','LR','RL'):
+                    diagram['direction'] = content['direction']
+                checked_visual = {'kind': 'diagram', 'content': diagram}
             elif visual['kind'] == 'mermaid':
                 checked_visual = {'kind': 'mermaid', 'content': _checked_mermaid(content), 'language': 'mermaid'}
             else:

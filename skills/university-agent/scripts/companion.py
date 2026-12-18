@@ -695,7 +695,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.status:
         payload = json.dumps(snapshot(), ensure_ascii=True)
-        if sys.stdout is None and os.environ.get("TURTLENECK_STATUS_FILE"):
+        if os.environ.get("TURTLENECK_STATUS_FILE"):
             with Path(os.environ["TURTLENECK_STATUS_FILE"]).open("x", encoding="utf-8") as output:
                 output.write(payload)
         else:

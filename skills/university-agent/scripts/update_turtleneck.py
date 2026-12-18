@@ -202,10 +202,10 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
     except (OSError, ValueError, zipfile.BadZipFile, URLError):
         if backup_dir is not None:
             try:
-                if target.exists():
-                    shutil.rmtree(target)
                 backup_skill = backup_dir / "skill"
                 if backup_skill.exists():
+                    if target.exists():
+                        shutil.rmtree(target)
                     os.replace(backup_skill, target)
                 for backup, destination in reversed(moved_backups):
                     if destination.exists():
@@ -213,7 +213,7 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
                     if backup.exists():
                         os.replace(backup, destination)
             except OSError:
-                pass
+                return {"status": "FAILED", "message": f"복구를 완료하지 못해 백업을 보존했어요. {backup_dir}"}
             shutil.rmtree(backup_dir, ignore_errors=True)
         if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)

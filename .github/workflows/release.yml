@@ -70,7 +70,7 @@ jobs:
             test -f "dist/app/turtleneck-app.exe"
             # The companion is a GUI process; use the console bundle for the finite status smoke test.
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 dist/turtleneck/turtleneck.exe companion --status > companion-status.json
-            env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 TURTLENECK_STATUS_FILE=app-status.json dist/app/turtleneck-app.exe --status
+            env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin:/c/Windows/System32 TURTLENECK_STATUS_FILE="$(pwd -W)/app-status.json" dist/app/turtleneck-app.exe --status
           else
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --version
             env -i HOME="${HOME:-}" USERPROFILE="${USERPROFILE:-}" SYSTEMROOT="${SYSTEMROOT:-}" WINDIR="${WINDIR:-}" TEMP="${TEMP:-}" TMP="${TMP:-}" PATH=/usr/bin:/bin dist/turtleneck/turtleneck --help > cli-help.txt
