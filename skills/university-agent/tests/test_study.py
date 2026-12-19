@@ -115,6 +115,30 @@ class StudyFlowTests(ProjectTestBase):
         with self.assertRaises(ValueError):
             self.session('unrelated-study').call({'action': 'accept', 'replyTo': old_offer['offerId']})
 
+    def test_short_exam_and_code_delivery(self):
+        from features.study import _prepare_positions, current
+        items = [dict(self.question(index=i), responseFormat='choice') for i in range(3)]
+        _prepare_positions(items)
+        self.assertEqual(len({q['options'].index(q['answer']) for q in items}), 3)
+        state = {'settings': {'mode': 'quiz', 'count': 1, 'types': ['mcq'], 'choices': 4},
+                 'sources': [{'resourceId':'resource-1', 'name':'자료', 'courseId':'course-1', 'location':'줄 1', 'text':'정렬된 배열에서 탐색한다.'}]}
+        for stem in ['다음 행렬의 값은?', '아래 코드의 결과는?']:
+            with self.assertRaises(ValueError):
+                validate_generated({'questions':[dict(self.question(), question=stem)]}, state)
+        diagram = dict(self.question(), question='다음 그래프를 보고 고르세요.\n```mermaid\ngraph LR\nA --> B\n```')
+        checked = validate_generated({'questions':[diagram]}, state)[0]
+        self.assertEqual(checked['visual']['kind'], 'mermaid')
+        self.assertFalse(checked['code'])
+        q = dict(self.question(), question='아래 코드의 결과는?\n```python\nif x:\n    print(x)\n```')
+        state['questions'] = validate_generated({'questions':[q]}, state)
+        state.update(index=0, history=[])
+        for delivery in ('batch', 'chat'):
+            state['settings']['delivery'] = delivery
+            result = current(state)
+            item = result['questions'][0] if delivery == 'batch' else result['question']
+            self.assertEqual(item['code'], 'if x:\n    print(x)')
+            self.assertNotIn('answer', item)
+
     def test_visual_question_cannot_fall_back_to_text_when_image_is_required(self):
         state = {
             'settings': {'mode': 'quiz', 'count': 1, 'types': ['mcq'], 'choices': 4},

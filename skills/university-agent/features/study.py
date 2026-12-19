@@ -30,6 +30,7 @@ PROMPT = '''역할: 제공된 수업자료로 연습문제를 만들고 채점�
 - 객관식은 중복 없는 선택지와 하나의 정답을 만든다. 단답형은 의미가 같은 표현을 허용하고, 서술형·코딩은 평가 기준별로 판단한다.
 - 순서 배열형은 `blocks`의 각 블록을 한 번씩 올바른 순서로 배치하게 만들고, 정답은 블록 번호 배열로 보관한다.
 - 코딩 자료는 예제 기반 오류 수정이나 실행 결과 예측 문제를 우선한다. 코드를 실행하지 않는다.
+- 출제 시 보기 순서나 힌트만 바꾼 문항은 반복하지 않는다. 코드 빈칸 선택형은 mcq로 만들고 code에 줄바꿈과 들여쓰기를 보존한다. 선택지 번호 대신 내용으로 해설한다.
 - 그래프·트리·흐름을 실제로 읽어야 하는 문제는 자료에 명시된 노드·간선·방향·가중치만 사용해 `visual.kind: "mermaid"`와 `graph TD` 또는 `flowchart LR` 내용을 붙일 수 있다. 행렬은 table을 우선하며, 정의 문제에 장식용 Mermaid를 붙이지 않는다.
 - 각 문제에는 핵심 개념, 해설, 평가 기준, 실제 자료의 위치와 짧은 원문 근거를 포함한다.
 - 생성 결과는 JSON으로 한 번에 제출한다. 유형에 필요 없는 선택 필드나 빈 배열·빈 문자열은 반복하지 않는다. 해설·힌트·평가 기준은 정답 판단에 필요한 내용만 간결하게 쓰고, 코드·조건·근거는 생략하지 않는다.
@@ -382,6 +383,18 @@ def validate_generated(data, state):
         q['keywords'] = q.get('keywords', [])
         if not isinstance(q['code'], str) or len(q['code']) > 50000 or not isinstance(q['language'], str):
             raise ValueError('코드/언어 형식 오류')
+        fence = re.search(r'```([\w+#.-]*)[ \t]*\r?\n(.*?)\r?\n[ \t]*```', q['question'], re.S)
+        if fence and not q['code'] and q['question'].count('```') == 2:
+            stem = (q['question'][:fence.start()] + '\n' + q['question'][fence.end():]).strip()
+            if stem and fence[2].strip():
+                if fence[1].casefold() == 'mermaid':
+                    if q.get('visual') is not None:
+                        raise ValueError('Mermaid 도식은 visual에 한 번만 넣어 주세요.')
+                    q['visual'] = {'kind': 'mermaid', 'content': fence[2]}
+                else:
+                    q['code'] = fence[2]
+                    q['language'] = q['language'] or fence[1]
+                q['question'] = stem
         if q['type'] in ('code_fix', 'code_output') and not q['code'].strip():
             raise ValueError('코딩 문항에는 예제 코드가 필요합니다.')
         if not isinstance(q['keywords'], list) or any(not isinstance(k, str) or not k.strip() for k in q['keywords']):
@@ -506,6 +519,12 @@ def validate_generated(data, state):
                     })
         question_text = str(q.get('question') or '').casefold()
         visual_question = any(cue.casefold() in question_text for cue in VISUAL_CUES)
+        if re.search(r'(?:다음|아래|위의|제시된|주어진)\s*(?:그래프|그림|행렬|트리)', question_text) and not resolved_images and checked_visual and checked_visual['kind'] in ('code', 'formula'):
+            raise ValueError('참조하는 도식에는 그림이나 표를 연결하세요.')
+        visual_question |= bool(re.search(r'(?:다음|아래|위의|제시된|주어진)\s*(?:인접\s*|거리\s*)?(?:행렬|트리|표를|표에서|흐름도)', question_text))
+        has_code = q['code'].strip() or (checked_visual and checked_visual.get('kind') == 'code')
+        if not has_code and not resolved_images and re.search(r'(?:다음|아래|주어진|제시된)\s*(?:코드|프로그램)', question_text) and '```' not in question_text and '\n' not in question_text:
+            raise ValueError('코드를 참조한 문항에는 code 필드에 실제 코드를 넣어 주세요.')
         if visual_question and not resolved_images and not checked_visual:
             raise ValueError('그림·도표·그래프를 요구하는 문항에는 실제 이미지가 필요하거나 검증된 시각자료 블록이 필요합니다.')
         if requires_image and not resolved_images:
@@ -528,11 +547,11 @@ def current(state):
                 'answer': '시험지가 저장됐어요. 터틀넥 시험 화면을 열어 풀어보세요.'}
     if state['settings'].get('delivery') in ('batch', 'web'):
         done = {h['questionId'] for h in state['history']}
-        return {'status': 'questions', 'questions': [{k: q[k] for k in ('id', 'type', 'question', 'options')}
+        return {'status': 'questions', 'questions': [{k: q[k] for k in ('id', 'type', 'question', 'options', 'code', 'language', 'visual', 'blocks', 'responseFormat') if k in q}
                 for q in state['questions'] if q['id'] not in done], 'total': len(state['questions']),
                 'answer': '수업자료 기반 문제입니다. 답을 한 번에 보내 주세요. 문항별로 힌트·건너뛰기·정답 보기·중단을 사용할 수 있어요.'}
     q = state['questions'][state['index']]
-    return {'status': 'question', 'question': {k: q[k] for k in ('id', 'type', 'question', 'options')},
+    return {'status': 'question', 'question': {k: q[k] for k in ('id', 'type', 'question', 'options', 'code', 'language', 'visual', 'blocks', 'responseFormat') if k in q},
             'position': state['index'] + 1, 'total': len(state['questions']),
             'answer': '수업자료 기반 문제입니다. 한 문제씩 답해 주세요. 힌트·건너뛰기·정답 보기·중단을 사용할 수 있어요.'}
 
@@ -600,8 +619,6 @@ def _prepare_positions(items):
                 continue
             groups.setdefault(len(q['options']), []).append(q)
     for n, group in groups.items():
-        if len(group) < n:
-            continue
         positions = list(range(n))
         rng.shuffle(positions)
         targets = [positions[i % n] for i in range(len(group))]

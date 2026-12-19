@@ -32,15 +32,24 @@ def learning_focus(session, state):
     return p['learningFocus']
 
 
+def question_signature(q):
+    # Compare the exercise, not its solution, presentation order or provenance.
+    stem = re.sub(r'^\s*(?:문제\s*|Q\s*)?\d+[.)]\s+', '', q['question'])
+    stem = ' '.join(stem.split()).rstrip('?.!？')
+    data = {k: q[k] for k in ('code', 'visual', 'formula', 'pairs') if q.get(k)}
+    data['images'] = [img.get('ref') or img.get('path') for img in q.get('images', [])]
+    data['blocks'] = sorted(q.get('blocks', []))
+    data['options'] = sorted(' '.join(o.split()) for o in q.get('options', []))
+    return material_cache.key({'type': q['type'], 'stem': stem, **data})
+
+
 def selection_plan(state):
     """Structural preselection only; the host still checks meaning and answers."""
     candidates = state['pipeline']['candidates']
     chosen, seen, units, files, concepts, types = {}, set(), Counter(), Counter(), Counter(), Counter()
     resources = {u['id']: u['resourceId'] for u in state['pipeline']['units']}
     expected_types = state['settings']['types']
-    signatures = {q['id']: material_cache.key({**{k: v for k, v in q.items()
-        if k not in ('id', 'unitId', 'evidence', 'concept', 'explanation', 'rubric', 'correctAnswer')},
-        'question': q['question'].strip()}) for q in candidates}
+    signatures = {q['id']: question_signature(q) for q in candidates}
     # Reserve requested types before using candidates for flexible slots.
     for index in sorted(range(len(expected_types)), key=lambda i: expected_types[i] == 'auto'):
         expected = expected_types[index]
@@ -627,6 +636,8 @@ def handle(session, state, event):
     bank = {q['id']: q for q in p['candidates']}
     if not isinstance(ids, list) or any(not isinstance(i, str) or i not in bank for i in ids) or len(set(ids)) != len(ids) or len(ids) > state['settings']['count']:
         raise ValueError('저장된 후보를 중복 없이 설정 문항 수 이내로 선택하세요.')
+    if len({question_signature(bank[i]) for i in ids}) != len(ids):
+        raise ValueError('보기 순서나 힌트만 다른 중복 문항이 있어요. 다른 후보를 선택하세요.')
     if p['failures'] and event.get('acceptExclusions') is not True:
         raise ValueError('제외한 파일과 사유를 사용자에게 알리고 동의받은 뒤 acceptExclusions=true로 조합하세요.')
     uses = event.get('referenceUse', [])

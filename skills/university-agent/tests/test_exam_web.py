@@ -120,7 +120,7 @@ class ExamWebTests(ProjectTestBase):
     def test_review_collection_uses_saved_course_questions(self):
         s = self.make_exam()
         public = s.call({'action': 'web_status'})
-        answers = {q['id']: '1' if q['type'] == 'mcq' else '정렬된 배열에서 탐색' for q in public['questions']}
+        answers = {q['id']: str(q['options'].index('정렬된 배열에서 탐색') + 1) if q['type'] == 'mcq' else '정렬된 배열에서 탐색' for q in public['questions']}
         submitted = s.call({'action': 'web_submit', 'examId': public['examId'], 'revision': 0, 'answers': answers})
         pending = s.call({'action': 'status'})
         grades = [{'questionId': item['questionId'], 'criteria': [
@@ -143,7 +143,7 @@ class ExamWebTests(ProjectTestBase):
         # Source file + location are public; the quoted text is not.
         self.assertEqual(public['questions'][0]['sources'], [{'name': '3주차 탐색', 'location': public['questions'][0]['sources'][0]['location']}])
         self.assertNotIn('quote', serialized)
-        answers = {q['id']: '1' if q['type'] == 'mcq' else '정렬된 배열에서 탐색' for q in public['questions']}
+        answers = {q['id']: str(q['options'].index('정렬된 배열에서 탐색') + 1) if q['type'] == 'mcq' else '정렬된 배열에서 탐색' for q in public['questions']}
         draft = s.call({'action': 'draft', 'examId': public['examId'], 'revision': 0, 'answers': answers})
         self.assertEqual(self.session('exam').call({'action': 'web_status'})['drafts'], answers)
         with self.assertRaises(ValueError):
@@ -183,7 +183,7 @@ class ExamWebTests(ProjectTestBase):
         s = self.make_exam()
         public = s.call({'action': 'web_status'})
         result = s.call({'action': 'web_answer', 'examId': public['examId'], 'questionId': 'q1',
-                         'text': '1', 'revision': public['revision']})
+                         'text': str(public['questions'][0]['options'].index('정렬된 배열에서 탐색') + 1), 'revision': public['revision']})
         self.assertEqual(result['status'], 'question')
         self.assertEqual(result['answeredCount'], 1)
         self.assertEqual([item['questionId'] for item in result['feedback']], ['q1'])

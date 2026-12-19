@@ -235,8 +235,18 @@ class FilePipelineTests(ProjectTestBase):
              'question': '다음 코드의 출력은?', 'code': f'print({i})'} for i in (1, 2)]
         self.assertEqual(selection_plan(state)['candidateIds'], ['c1', 'c2'])
 
+    def test_reordered_choices_and_new_hint_are_not_new_questions(self):
+        first = dict(id='c1', unitId='u1', type='mcq', concept='탐색', question='다음 탐색 순서는?', options=['AB', 'BA'])
+        other = dict(first, id='c2', question='2. 다음  탐색 순서는?', options=['BA', 'AB'], hint='시작점 확인')
+        state = {'settings': {'count': 2, 'types': ['auto'] * 2},
+                 'pipeline': {'units': [{'id':'u1','resourceId':'r'}], 'candidates': [first, other]}}
+        self.assertEqual(selection_plan(state)['missingCount'], 1)
+
     def candidate(self, prepared):
         q = self.question()
+        # Multiple transcript chunks can share both resource and location.
+        self.fixture_number = getattr(self, 'fixture_number', 0) + 1
+        q['question'] += f' (사례 {self.fixture_number})'
         source = prepared['hostOnly']['SOURCE'][0]
         q['evidence'] = [{'resourceId': source['resourceId'], 'location': source['location'],
                           'quote': source['text'][:30]}]
