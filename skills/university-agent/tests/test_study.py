@@ -115,6 +115,22 @@ class StudyFlowTests(ProjectTestBase):
         with self.assertRaises(ValueError):
             self.session('unrelated-study').call({'action': 'accept', 'replyTo': old_offer['offerId']})
 
+    def test_truefalse_is_an_ox_choice_marked_without_written_grading(self):
+        from features.study import _prepare_positions
+        state = {'settings': {'mode': 'quiz', 'count': 1, 'types': ['truefalse'], 'choices': 4},
+                 'sources': [{'resourceId': 'resource-1', 'courseId': 'course-1', 'name': '자료', 'location': '줄 1',
+                              'text': '정렬된 배열에서 탐색한다.'}]}
+        for written, stored in (('참', 'O'), ('거짓', 'X'), ('O', 'O'), ('false', 'X')):
+            question = {**self.question('truefalse'), 'answer': written, 'question': '이진 탐색은 정렬된 배열에서 한다.'}
+            checked = validate_generated({'questions': [question]}, state)[0]
+            self.assertEqual((checked['responseFormat'], checked['options'], checked['answer']), ('choice', ['O', 'X'], stored))
+        with self.assertRaisesRegex(ValueError, 'O\\(참\\) 또는 X'):
+            validate_generated({'questions': [{**self.question('truefalse'), 'answer': '아마도'}]}, state)
+        hinted = {**self.question('truefalse'), 'answer': 'O', 'hint': '참고: O(log n)을 떠올리세요.'}
+        checked = [validate_generated({'questions': [hinted]}, state)[0] for _ in range(20)]
+        _prepare_positions(checked)
+        self.assertTrue(all(q['options'] == ['O', 'X'] and q['answer'] == 'O' for q in checked))
+
     def test_short_exam_and_code_delivery(self):
         from features.study import _prepare_positions, current
         items = [dict(self.question(index=i), responseFormat='choice') for i in range(3)]
