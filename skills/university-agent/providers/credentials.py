@@ -596,18 +596,20 @@ def load_active_alias(site: str = DEFAULT_SITE) -> str:
     return active
 
 
-def save(username: str, password: str, alias: str | None = None, site: str = DEFAULT_SITE) -> None:
+def save(username: str, password: str, alias: str | None = None, site: str = DEFAULT_SITE, *, preserve_active: bool = False) -> None:
     if not username or not password:
         raise ValueError("TLS username and password are required")
     site = site_key(site)
     alias = normalize_alias(alias or load_active_alias(site))
     path = _config_path(site)
     profiles = {}
+    _active = alias
     if path.exists():
         try:
             _active, profiles, _legacy = _read_accounts(path)
         except (OSError, ValueError, KeyError, TypeError):
             profiles = {}
+    selected = _active if preserve_active and profiles and _active in profiles else alias
     existing = profiles.get(alias)
     reference = existing.get("credentialRef") if isinstance(existing, dict) else None
     if isinstance(reference, dict):
@@ -615,7 +617,7 @@ def save(username: str, password: str, alias: str | None = None, site: str = DEF
             linked_username, linked_password = _load_secret(alias, site)
             if linked_username == username and linked_password == password:
                 profiles[alias] = {"username": username, "credentialRef": reference}
-                _write_accounts(path, alias, profiles, site)
+                _write_accounts(path, selected, profiles, site)
                 return
         except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
             pass
@@ -628,21 +630,21 @@ def save(username: str, password: str, alias: str | None = None, site: str = DEF
             stored_username, stored_password = _load_secret(alias, site)
             if stored_username == username and stored_password == password:
                 profiles[alias] = {"username": username}
-                _write_accounts(path, alias, profiles, site)
+                _write_accounts(path, selected, profiles, site)
                 return
         except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError):
             pass
     if os.name == "nt":
         protected = base64.b64encode(_windows_protect(password.encode("utf-8"))).decode("ascii")
         profiles[alias] = {"username": username, "passwordProtected": protected}
-        _write_accounts(path, alias, profiles, site)
+        _write_accounts(path, selected, profiles, site)
         return
     try:
         _save_keychain_secret(_credential_service(site), alias, password)
     except (FileNotFoundError, subprocess.SubprocessError) as error:
         raise RuntimeError("운영체제 보안 저장소를 사용할 수 없어 비밀번호를 저장하지 못했어요.") from error
     profiles[alias] = {"username": username}
-    _write_accounts(path, alias, profiles, site)
+    _write_accounts(path, selected, profiles, site)
 
 
 def _load_secret(alias: str | None, site: str, seen: set[tuple[str, str]] | None = None) -> tuple[str, str]:
@@ -911,16 +913,44 @@ def clear_session(username: str, alias: str | None = None, site: str = DEFAULT_S
         if not removed_from_bundle:
             for key in ({selected, username} if not profiles else {selected}):
                 _delete_keychain_secret(_session_service(site), key)
+    if profiles and selected not in profiles:
+        return
     if profiles and selected in profiles:
         profiles.pop(selected, None)
         if profiles:
-            next_alias = next(iter(profiles))
+            current = state.get("activeAlias")
+            next_alias = current if current in profiles else next(iter(profiles))
             atomic_write_text(path, json.dumps({"activeAlias": next_alias, "profiles": profiles}) + "\n")
         else:
             path.unlink(missing_ok=True)
     else:
         path.unlink(missing_ok=True)
 
+
+
+def forget_account(alias: str, site: str = DEFAULT_SITE) -> None:
+    """Remove one saved school account: its password, saved session and local marker.
+
+    Explicit user action only (the host app's Keychain list). Other profiles and
+    their linked references are left alone.
+    """
+    site, alias = site_key(site), normalize_alias(alias)
+    path = _config_path(site)
+    active, profiles = alias, {}
+    if path.exists():
+        active, profiles, _legacy = _read_accounts(path)
+    username = str((profiles.get(alias) or {}).get("username", ""))
+    if os.name != "nt":
+        for account in ({alias, username} - {""}) - (set(profiles) - {alias}):
+            _delete_keychain_secret(_session_service(site), account)
+        _delete_keychain_secret(_credential_service(site), alias)
+    clear_session(username, alias, site, remove_secret=False)
+    profiles.pop(alias, None)
+    if profiles:
+        _write_accounts(path, active if active in profiles else next(iter(profiles)), profiles, site)
+    else:
+        path.unlink(missing_ok=True)
+    clear_process_secret_cache()
 
 class _DataBlob(ctypes.Structure):
     _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]

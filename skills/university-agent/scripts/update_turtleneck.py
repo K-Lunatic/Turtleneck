@@ -168,7 +168,9 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
             with zipfile.ZipFile(archive_path) as bundle:
                 _extract_archive(bundle, Path(folder))
             extracted = next(Path(folder).glob(f"{REPO.rsplit('/', 1)[1]}-*/skills/university-agent"), None)
-            if extracted is None:
+            if extracted is None or not (extracted / "SKILL.md").is_file():
+                raise ValueError("업데이트 파일 구조를 확인하지 못했어요.")
+            if _read_plugin(extracted.parents[1] / "plugin.json").get("version") != state["remoteVersion"]:
                 raise ValueError("업데이트 파일 구조를 확인하지 못했어요.")
             staging = Path(tempfile.mkdtemp(prefix=f".{target.name}.staging-", dir=target.parent))
             staging.rmdir()
@@ -180,13 +182,14 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
                 plugin_stage = Path(plugin_name)
                 shutil.copy2(source_plugin, plugin_stage)
                 staged_files.append((plugin_stage, installed_package / "plugin.json"))
-            source_claude = extracted.parents[1] / '.claude-plugin/plugin.json'
-            if source_claude.is_file() and (installed_package / '.claude-plugin/plugin.json').is_file():
-                claude_fd, claude_name = tempfile.mkstemp(prefix=".claude-plugin.json.stage-", dir=installed_package)
-                os.close(claude_fd)
-                claude_stage = Path(claude_name)
-                shutil.copy2(source_claude, claude_stage)
-                staged_files.append((claude_stage, installed_package / '.claude-plugin/plugin.json'))
+            for host in (".claude-plugin", ".codex-plugin"):
+                manifest = extracted.parents[1] / host / "plugin.json"
+                destination = installed_package / host / "plugin.json"
+                if manifest.is_file() and destination.is_file():
+                    fd, name = tempfile.mkstemp(prefix=f"{host}.stage-", dir=installed_package)
+                    os.close(fd)
+                    staged_files.append((Path(name), destination))
+                    shutil.copy2(manifest, name)
         backup_dir = Path(tempfile.mkdtemp(prefix=".turtleneck-update-backup-", dir=target.parent))
         os.replace(target, backup_dir / "skill")
         os.replace(staging, target)
@@ -202,10 +205,10 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
     except (OSError, ValueError, zipfile.BadZipFile, URLError):
         if backup_dir is not None:
             try:
-                if target.exists():
-                    shutil.rmtree(target)
                 backup_skill = backup_dir / "skill"
                 if backup_skill.exists():
+                    if target.exists():
+                        shutil.rmtree(target)
                     os.replace(backup_skill, target)
                 for backup, destination in reversed(moved_backups):
                     if destination.exists():
@@ -213,7 +216,7 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
                     if backup.exists():
                         os.replace(backup, destination)
             except OSError:
-                pass
+                return {"status": "FAILED", "message": f"복구를 완료하지 못해 백업을 보존했어요. {backup_dir}"}
             shutil.rmtree(backup_dir, ignore_errors=True)
         if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
@@ -224,14 +227,30 @@ def apply_update(*, force: bool = False) -> dict[str, str | bool]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="터틀넥 버전 확인 및 명시적 업데이트")
-    parser.add_argument("--auto", action="store_true", help="새 버전만 확인합니다 (자동 덮어쓰기는 하지 않음)")
+    parser.add_argument("--auto", action="store_true", help="기본은 확인만, TURTLENECK_AUTO_UPDATE=1이면 정식 릴리스 적용")
     parser.add_argument("--apply", action="store_true", help="확인된 새 버전을 명시적으로 적용")
     parser.add_argument("--force", action="store_true", help="캐시를 무시하고 버전 확인")
+    flags = parser.add_mutually_exclusive_group()
+    flags.add_argument("--enable-auto", action="store_true", help="이 설치본의 시작 시 자동 적용 켜기")
+    flags.add_argument("--disable-auto", action="store_true", help="자동 적용을 끄고 알림만 받기")
     args = parser.parse_args()
+    root = package_root()
+    marker = root / ".turtleneck-auto-update" if root else None
+    if args.enable_auto or args.disable_auto:
+        if not marker or development_checkout(root):
+            parser.error("설치된 소스 패키지에서 설정해 주세요.")
+        if args.enable_auto:
+            marker.touch(mode=0o600)
+        else:
+            marker.unlink(missing_ok=True)
+        print("자동 적용 켜짐" if args.enable_auto else "자동 적용 꺼짐")
+        if not args.apply and not args.auto:
+            return 0
     if args.auto and args.apply:
         parser.error("--auto와 --apply는 함께 사용할 수 없습니다.")
-    # Automatic startup checks must not replace executable code. Applying is an explicit action.
-    result = apply_update(force=args.force) if args.apply else check(force=args.force)
+    # Automatic installation requires explicit opt-in.
+    opted_in = os.environ.get("TURTLENECK_AUTO_UPDATE") == "1" or (marker and marker.is_file())
+    result = apply_update(force=args.force) if args.apply or (args.auto and opted_in) else check(force=args.force)
     print(result["message"])
     return 0 if result["status"] not in {"FAILED", "UNAVAILABLE"} else 1
 

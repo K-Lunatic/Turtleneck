@@ -66,7 +66,7 @@ function checkStudyEvent(command) {
       const text = String(question.question || '');
       const images = Array.isArray(question.images) ? question.images : [];
       const visual = question.visual;
-      const codedVisual = visual && typeof visual === 'object' && ['formula', 'table', 'code', 'diagram'].includes(visual.kind)
+      const codedVisual = visual && typeof visual === 'object' && ['formula', 'table', 'code', 'diagram', 'mermaid'].includes(visual.kind)
         && ((visual.kind === 'diagram' && visual.content && Array.isArray(visual.content.nodes))
             || (typeof visual.content === 'string' && visual.content.trim()));
       if ((question.requiresImage === true || VISUAL_CUE.test(text)) && images.length === 0 && !codedVisual) {

@@ -25,12 +25,35 @@ function node(tag, text, className) {
   return el;
 }
 function error(message) { $('error').textContent = message; $('error').hidden = !message; }
-function historyError(message) { $('history-error').textContent = message; $('history-error').hidden = !message; }
 async function api(path, data) {
-  const response = await fetch(API_ROOT + path, {method: data ? 'POST' : 'GET', headers: {'X-Exam-Token': token, 'Content-Type': 'application/json'}, body: data ? JSON.stringify(data) : undefined});
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || '시험지 연결을 확인해주세요.');
+  let response;
+  try {
+    response = await fetch(API_ROOT + path, {method: data ? 'POST' : 'GET', headers: {'X-Exam-Token': token, 'Content-Type': 'application/json'}, body: data ? JSON.stringify(data) : undefined});
+  } catch (_) {
+    // The local exam server stopped (paused window, app restart): typing stays in this tab.
+    throw new Error('시험 연결이 잠시 끊겼어요. 입력한 답안은 이 창에 보관돼 있어요.');
+  }
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || '시험 연결을 확인하고 있어요. 잠시 후 다시 시도해 주세요.');
   return result;
+}
+// Turtleneck refuses a request when the exam it names is no longer its conversation's current one, the answers
+// moved on in another window, the exam was already submitted or not yet started. None of these is the student's
+// problem: the page reloads the exam Turtleneck is on and carries on, instead of asking for a refresh.
+const STALE = ['시험지가 바뀌었', '이미 제출했거나', '다른 시험 창', '시험 시작 버튼을 먼저', '지금 기록할 수 있는', '지금 표시를 남길 수 있는', '읽기 전용', '새 시험지'];
+const isStale = e => STALE.some(text => String(e?.message || '').includes(text));
+// Redraw from the server; answers typed here for the same exam and not yet saved are put back and saved again.
+async function resync() {
+  const data = await api('/api/exam');
+  const keep = data.examId === exam?.examId && dirty ? {...drafts} : null;
+  render(data); error('');
+  if (keep && data.status === 'question' && data.webStarted !== false) {
+    const checked = new Set((data.feedback || []).map(item => item.questionId));
+    Object.entries(keep).forEach(([id, value]) => { if (!checked.has(id) && id in drafts) { drafts[id] = value; exam.drafts[id] = value; } });
+    render(exam); editVersion++; dirty = true; backup();
+    await saveDraft(true);
+  }
+  return data;
 }
 // Unsaved answers are mirrored in this tab, so a refresh, a stopped local server or a conflict never loses typing.
 const backupKey = () => 'exam-draft:' + exam.examId;
@@ -50,21 +73,9 @@ function restoreBackup() {
   // Keep the count visible after the save line updates, so the restore is not missed.
   saveDraft().then(() => { if (!dirty) $('saved').textContent = '되살린 답안 ' + changed.length + '개까지 저장했어요'; }, () => {});
 }
-// Server wording for a stale revision (study.py draft check); the only error that offers a choice.
+// Server wording for a stale revision (study.py draft check). The answers typed in this window are the newest,
+// so they win: take the current revision and save them again, without asking.
 const isConflict = e => String(e?.message || '').startsWith('다른 시험 창');
-function conflict() {
-  const keep = node('button', '이 창 답안으로 덮어쓰기', 'button'), take = node('button', '최신 답안 불러오기', 'button'), actions = node('div', undefined, 'error-actions');
-  keep.type = take.type = 'button';
-  keep.addEventListener('click', async () => {
-    try { revision = (await api('/api/exam')).revision; editVersion++; dirty = true; await saveDraft(); } catch (_) { /* saveDraft already reported it. */ }
-  });
-  take.addEventListener('click', async () => {
-    try { clearBackup(); dirty = false; render(await api('/api/exam')); error(''); } catch (e) { error(e.message); }
-  });
-  actions.append(keep, take);
-  $('error').replaceChildren(node('p', '다른 창에서 이 시험의 답안이 바뀌었어요. 어느 쪽 답안을 남길까요?'), actions);
-  $('error').hidden = false;
-}
 function questionError(q, message) { const box = $('q-error-' + q.id); if (box) { box.textContent = message; box.hidden = !message; } }
 // Call-number style label: source name on top, exact location under it.
 function sourceLabel(sources, className) {
@@ -79,7 +90,7 @@ function focusQuestion(q) {
   focusedQuestionId = q.id;
   document.querySelectorAll('.rail-row.current').forEach(row => row.classList.remove('current'));
   $('row-' + q.id)?.classList.add('current');
-  focusRequest = focusRequest.catch(() => {}).then(() => api('/api/focus', {examId: exam.examId, questionId: q.id})).catch(e => error(e.message));
+  focusRequest = focusRequest.catch(() => {}).then(() => api('/api/focus', {examId: exam.examId, questionId: q.id})).catch(e => { if (!isStale(e)) error(e.message); });
 }
 function orderingValue(q) {
   try { const value = JSON.parse(drafts[q.id] || '[]'); return Array.isArray(value) ? value : []; } catch (_) { return []; }
@@ -113,33 +124,184 @@ function loadQuestionImages(q, box) {
       .catch(() => { figure.replaceChildren(node('figcaption', '문항 이미지를 불러오지 못했어요.')); });
   });
 }
+// Mermaid is kept as the question's source of truth, but the exam page renders
+// a small safe subset locally so a graph never depends on a CDN or a remote
+// script. Unsupported syntax is still shown as readable Mermaid source.
+function mermaidToDiagram(source) {
+  if (typeof source !== 'string') return null;
+  const lines = source.replace(/^(\s*(?:graph|flowchart)\s+(?:TD|TB|BT|LR|RL))\s*;/i, '$1\n').split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('%%'));
+  const header = lines.shift()?.match(/^(?:graph|flowchart)\s+(TD|TB|BT|LR|RL)\b/i);
+  if (!header) return null;
+  const direction = header[1].toUpperCase();
+  const nodes = new Map(), edges = [];
+  const token = raw => {
+    const value = String(raw || '').trim();
+    const match = value.match(/^([A-Za-z0-9_][A-Za-z0-9_-]{0,39})(?:\s*(?:\[\"?([^\]]*?)\"?\]|\(\((.*?)\)\)|\{(.*?)\}|\((.*?)\)))?$/);
+    if (!match) return null;
+    const id = match[1], label = (match[2] ?? match[3] ?? match[4] ?? match[5] ?? id).trim();
+    if (!nodes.has(id) || label !== id) nodes.set(id, {id, label: label || id});
+    return id;
+  };
+  let invalid = false;
+  lines.flatMap(line => line.split(';')).forEach(statement => {
+    const line = statement.trim(); if (!line) return;
+    const chain = line.split(/\s*(-->|---|==>|-\.->)\s*/);
+    if (chain.length >= 5) {
+      let from = token(chain[0]);
+      for (let i = 1; i < chain.length; i += 2) {
+        const part = chain[i+1].match(/^(?:\|([^|]*)\|\s*)?(.+)$/);
+        const to = part && token(part[2]);
+        if (!from || !to) { invalid = true; return; }
+        edges.push({from, to, label: part[1] || '', arrow: chain[i] !== '---'});
+        from = to;
+      }
+      return;
+    }
+    let match = line.match(/^(.+?)\s*(-->|---|==>|-\.->)\s*(?:\|([^|]{0,200})\|\s*)?(.+)$/);
+    let label = match?.[3] || '';
+    if (!match) {
+      match = line.match(/^(.+?)\s+--\s*([^>-]{0,200}?)\s*-->\s*(.+)$/);
+      if (match) label = match[2].trim();
+    }
+    if (match) {
+      const from = token(match[1]), to = token(match[4] || match[3]);
+      if (!from || !to) { invalid = true; return; }
+      edges.push({from, to, label, arrow: match[2] !== '---'});
+    } else token(line);
+  });
+  if (invalid || !nodes.size || nodes.size > 40 || edges.length > 80) return null;
+  return {direction, nodes: [...nodes.values()], edges};
+}
+function directionIsRL(direction) { return String(direction || '').toUpperCase() === 'RL'; }
 function loadQuestionVisual(q, box) {
   const visual = q.visual;
-  if (!visual || !['formula', 'table', 'code', 'diagram'].includes(visual.kind)) return;
+  if (!visual || !['formula', 'table', 'code', 'diagram', 'mermaid'].includes(visual.kind)) return;
   const wrapper = node('div', undefined, 'question-visual');
-  if (visual.kind !== 'diagram') {
+  if (visual.kind !== 'diagram' && visual.kind !== 'mermaid') {
     const pre = node('pre', typeof visual.content === 'string' ? visual.content : JSON.stringify(visual.content, null, 2), 'visual-' + visual.kind);
     if (visual.language) pre.dataset.language = visual.language;
     wrapper.append(pre); box.append(wrapper); return;
   }
-  const content = visual.content;
-  if (!content || !Array.isArray(content.nodes)) return;
+  const content = visual.kind === 'mermaid' ? mermaidToDiagram(visual.content) : visual.content;
+  if (!content && visual.kind === 'mermaid') {
+    wrapper.append(node('p', 'Mermaid 시각자료 원문', 'visual-caption'));
+    wrapper.append(node('pre', visual.content || '', 'visual-mermaid'));
+    box.append(wrapper); return;
+  }
+  if (!content || !Array.isArray(content.nodes) || !content.nodes.length) return;
   const svg = document.createElementNS(SVG, 'svg');
-  const width = 760, nodeWidth = 220, nodeHeight = 54, gap = 28;
-  svg.setAttribute('viewBox', `0 0 ${width} ${Math.max(120, content.nodes.length * (nodeHeight + gap) + 20)}`);
+  const layout = diagramLayout(content);
+  const {nodeWidth, nodeHeight, width, height, positions, horizontal} = layout;
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  // Fit the card: shrink a wide diagram to the card's width, but never blow a small one up.
+  svg.style.maxWidth = `${width}px`;
   svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', '구조화된 흐름도');
-  const positions = new Map();
-  content.nodes.forEach((item, index) => positions.set(item.id, {x: (width - nodeWidth) / 2, y: 10 + index * (nodeHeight + gap)}));
+  const defs = document.createElementNS(SVG, 'defs'), marker = document.createElementNS(SVG, 'marker');
+  marker.setAttribute('id', 'arrow'); marker.setAttribute('viewBox', '0 0 10 10'); marker.setAttribute('refX', '9'); marker.setAttribute('refY', '5');
+  marker.setAttribute('markerWidth', '6'); marker.setAttribute('markerHeight', '6'); marker.setAttribute('orient', 'auto-start-reverse');
+  const arrow = document.createElementNS(SVG, 'path'); arrow.setAttribute('d', 'M 0 0 L 10 5 L 0 10 z'); arrow.setAttribute('fill', 'currentColor'); marker.append(arrow); defs.append(marker); svg.append(defs);
+  const rl = directionIsRL(content.direction);
   (content.edges || []).forEach(edge => {
     const from = positions.get(edge.from), to = positions.get(edge.to); if (!from || !to) return;
     const line = document.createElementNS(SVG, 'line');
-    line.setAttribute('x1', from.x + nodeWidth / 2); line.setAttribute('y1', from.y + nodeHeight);
-    line.setAttribute('x2', to.x + nodeWidth / 2); line.setAttribute('y2', to.y);
-    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2'); svg.append(line);
-    if (edge.label) { const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', from.x + nodeWidth / 2 + 8); label.setAttribute('y', (from.y + nodeHeight + to.y) / 2); label.textContent = edge.label; svg.append(label); }
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const inset = Math.min(.5, .5 / Math.max(Math.abs(dx)/nodeWidth, Math.abs(dy)/nodeHeight));
+    line.setAttribute('x1', from.x + nodeWidth/2 + dx*inset);
+    line.setAttribute('y1', from.y + nodeHeight/2 + dy*inset);
+    line.setAttribute('x2', to.x + nodeWidth/2 - dx*inset);
+    line.setAttribute('y2', to.y + nodeHeight/2 - dy*inset);
+    line.setAttribute('stroke', 'currentColor'); line.setAttribute('stroke-width', '2');
+    if (edge.arrow !== false) line.setAttribute('marker-end', 'url(#arrow)');
+    svg.append(line);
+    if (edge.label) {
+      const label = document.createElementNS(SVG, 'text');
+      label.setAttribute('x', horizontal ? (from.x + to.x + nodeWidth) / 2 : (from.x + to.x + nodeWidth) / 2 + 6);
+      label.setAttribute('y', horizontal ? (from.y + to.y + nodeHeight) / 2 - 6 : (from.y + nodeHeight + to.y) / 2);
+      label.setAttribute('text-anchor', horizontal ? 'middle' : 'start');
+      label.setAttribute('class', 'edge-label');
+      label.textContent = edge.label; svg.append(label);
+    }
   });
-  content.nodes.forEach(item => { const pos = positions.get(item.id); const rect = document.createElementNS(SVG, 'rect'); rect.setAttribute('x', pos.x); rect.setAttribute('y', pos.y); rect.setAttribute('width', nodeWidth); rect.setAttribute('height', nodeHeight); rect.setAttribute('rx', '12'); rect.setAttribute('class', 'diagram-node'); svg.append(rect); const label = document.createElementNS(SVG, 'text'); label.setAttribute('x', pos.x + nodeWidth / 2); label.setAttribute('y', pos.y + 33); label.setAttribute('text-anchor', 'middle'); label.textContent = item.label; svg.append(label); });
+  content.nodes.forEach(item => {
+    const pos = positions.get(item.id); if (!pos) return;
+    const rect = document.createElementNS(SVG, 'rect');
+    rect.setAttribute('x', pos.x); rect.setAttribute('y', pos.y); rect.setAttribute('width', nodeWidth); rect.setAttribute('height', nodeHeight);
+    rect.setAttribute('rx', String(Math.min(12, nodeHeight / 2))); rect.setAttribute('class', 'diagram-node'); svg.append(rect);
+    const label = document.createElementNS(SVG, 'text');
+    label.setAttribute('x', pos.x + nodeWidth / 2); label.setAttribute('y', pos.y + nodeHeight / 2);
+    label.setAttribute('text-anchor', 'middle'); label.setAttribute('dominant-baseline', 'central');
+    label.textContent = item.label ?? item.id; svg.append(label);
+  });
   wrapper.append(svg); box.append(wrapper);
+}
+// Approximate rendered width of a label at the 14px diagram font: wide (Hangul, CJK) vs narrow characters.
+function labelWidth(text) {
+  return [...String(text ?? '')].reduce((sum, ch) => sum + (ch.codePointAt(0) > 0x2e7f ? 15 : 8.5), 0);
+}
+// Node size and positions sized to the diagram itself, not a fixed 760px canvas with 220px boxes: a
+// five-node graph of single digits used to be 1280px wide and scrolled sideways inside the card.
+function diagramLayout(content) {
+  const horizontal = ['LR', 'RL'].includes(String(content.direction || '').toUpperCase());
+  const given = key => Number.isFinite(Number(content[key])) ? Number(content[key]) : null;
+  const longest = Math.max(...content.nodes.map(item => labelWidth(item.label ?? item.id)));
+  const nodeWidth = given('nodeWidth') ?? Math.round(Math.min(220, Math.max(48, longest + 28)));
+  const nodeHeight = given('nodeHeight') ?? 44;
+  // Room between columns for the longest edge label, so a label never runs into a box.
+  const edgeLabel = Math.max(0, ...(content.edges || []).map(edge => labelWidth(edge.label || '')));
+  const hgap = horizontal ? Math.max(48, Math.round(edgeLabel) + 24) : 48, vgap = 36, pad = 20;
+  const positions = new Map();
+  // Questions may carry their own coordinates (graph exercises): keep them, size the canvas around them.
+  if (content.nodes.every(item => Number.isFinite(Number(item.x)) && Number.isFinite(Number(item.y)))) {
+    content.nodes.forEach(item => positions.set(item.id, {x: Number(item.x), y: Number(item.y)}));
+    const xs = content.nodes.map(item => Number(item.x)), ys = content.nodes.map(item => Number(item.y));
+    return {nodeWidth, nodeHeight, horizontal, positions,
+      width: given('width') ?? Math.max(...xs) + nodeWidth + pad,
+      height: given('height') ?? Math.max(...ys) + nodeHeight + pad};
+  }
+  // Otherwise lay a tree out by levels along its directed edges.
+  const edges = Array.isArray(content.edges) ? content.edges : [];
+  if (content.nodes.length >= 3 && edges.length >= content.nodes.length) {
+    const n = content.nodes.length;
+    const radius = Math.ceil(Math.hypot(nodeWidth+hgap, nodeHeight+vgap)/(2*Math.sin(Math.PI/n)));
+    content.nodes.forEach((item, i) => {
+      const angle = 2*Math.PI*i/n - Math.PI/2;
+      positions.set(item.id, {x: pad+radius*(1+Math.cos(angle)), y: pad+radius*(1+Math.sin(angle))});
+    });
+    return {nodeWidth, nodeHeight, horizontal, positions, width: 2*(pad+radius)+nodeWidth, height: 2*(pad+radius)+nodeHeight};
+  }
+  const incoming = new Set(edges.map(edge => edge.to));
+  const children = new Map();
+  edges.forEach(edge => { if (!children.has(edge.from)) children.set(edge.from, []); children.get(edge.from).push(edge.to); });
+  const roots = content.nodes.map(item => item.id).filter(id => !incoming.has(id));
+  const levels = [], seen = new Set();
+  let frontier = roots.length ? roots : [content.nodes[0].id];
+  while (frontier.length) {
+    const level = [...new Set(frontier)].filter(id => id !== undefined && !seen.has(id));
+    if (!level.length) break;
+    level.forEach(id => seen.add(id)); levels.push(level);
+    frontier = level.flatMap(id => children.get(id) || []);
+  }
+  content.nodes.forEach(item => { if (!seen.has(item.id)) { seen.add(item.id); levels.push([item.id]); } });
+  const widest = Math.max(...levels.map(level => level.length));
+  const along = (count, size, gap) => count * size + (count - 1) * gap;
+  if (horizontal) {
+    const width = along(levels.length, nodeWidth, hgap) + 2 * pad, height = along(widest, nodeHeight, vgap) + 2 * pad;
+    const rl = directionIsRL(content.direction);
+    levels.forEach((level, column) => {
+      const top = (height - along(level.length, nodeHeight, vgap)) / 2;
+      level.forEach((id, row) => positions.set(id, {
+        x: rl ? width - pad - nodeWidth - column * (nodeWidth + hgap) : pad + column * (nodeWidth + hgap),
+        y: top + row * (nodeHeight + vgap),
+      }));
+    });
+    return {nodeWidth, nodeHeight, horizontal, positions, width, height};
+  }
+  const width = along(widest, nodeWidth, hgap) + 2 * pad, height = along(levels.length, nodeHeight, vgap) + 2 * pad;
+  levels.forEach((level, row) => {
+    const left = (width - along(level.length, nodeWidth, hgap)) / 2;
+    level.forEach((id, column) => positions.set(id, {x: left + column * (nodeWidth + hgap), y: pad + row * (nodeHeight + vgap)}));
+  });
+  return {nodeWidth, nodeHeight, horizontal, positions, width, height};
 }
 // A saved choice is an option number or the option text.
 function chosen(q) {
@@ -149,7 +311,7 @@ function chosen(q) {
 function progress() {
   const count = Number.isInteger(exam.answeredCount) ? exam.answeredCount : exam.questions.filter(answered).length;
   $('progress-fill').style.setProperty('--fill', (exam.questions.length ? count / exam.questions.length * 100 : 0) + '%');
-  if (exam.readOnly) { $('progress').textContent = '지난 시험과 당시 답안을 보고 있어요'; return; }
+  if (exam.readOnly) { $('progress').textContent = '제출한 답안과 채점 결과예요'; return; }
   $('progress').textContent = exam.webStarted === false ? exam.questionCount + '문항을 준비했어요'
     : exam.status === 'question' ? exam.questions.length + '문항 중 ' + count + '문항의 정답을 확인했어요'
     : exam.status === 'grading' ? (exam.feedback?.length ? '확인 가능한 결과가 있어요' : '채점을 기다리고 있어요') : '채점이 끝났어요';
@@ -177,13 +339,26 @@ function syncClock(data) {
   clockSyncedAt = Date.now(); updateClock();
   if (data.status === 'question' && !data.readOnly && clockBaseElapsed !== null) clockTimer = setInterval(updateClock, 1000);
 }
-function saveDraft() {
-  if (exam.readOnly) return Promise.resolve();
+function saveDraft(retried = false) {
+  if (exam.readOnly || exam.status !== 'question' || exam.webStarted === false) return Promise.resolve();
   const draft = {...drafts};
   const version = editVersion;
   saving = saving.catch(() => {}).then(async () => {
     $('saved').textContent = '답안을 저장하고 있어요…';
-    const result = await api('/api/draft', {examId: exam.examId, answers: draft, revision});
+    let result;
+    try { result = await api('/api/draft', {examId: exam.examId, answers: draft, revision}); }
+    catch (e) {
+      if (retried || !isStale(e)) throw e;
+      const current = await api('/api/exam');
+      if (current.examId !== exam.examId || current.status !== 'question') { render(current); dirty = false; return; }
+      // Keep what this window changed since it loaded; take the other window's answers for everything else.
+      const loaded = exam.drafts || {}, merged = {...(current.drafts || {})};
+      Object.entries(draft).forEach(([id, value]) => { if (value !== (loaded[id] || '')) merged[id] = value; });
+      revision = current.revision;
+      result = await api('/api/draft', {examId: exam.examId, answers: merged, revision});
+      exam.drafts = {...merged};
+      if (Object.keys(merged).some(id => (drafts[id] || '') !== merged[id])) { drafts = {...drafts, ...merged}; render({...exam, drafts: merged, revision: result.revision}); }
+    }
     revision = result.revision;
     dirty = editVersion !== version;
     $('saved').textContent = dirty ? '새로 쓴 답안도 저장하고 있어요…' : '답안 저장 완료';
@@ -194,7 +369,7 @@ function saveDraft() {
   // A failed save blocks this submission; the answers stay in this tab and the next edit retries.
   saving.catch(e => {
     $('saved').textContent = '저장하지 못했어요 · 답안은 이 창에 보관 중'; $('saved').classList.add('failed');
-    if (isConflict(e)) conflict(); else error(e.message);
+    if (!isStale(e)) error(e.message);
   });
   return saving;
 }
@@ -262,7 +437,7 @@ function options(q, feedback) {
 function orderingInput(q, index) {
   const wrap = node('div', undefined, 'ordering-input'), help = node('p', '블록을 끌어 순서 칸에 놓거나, 블록과 칸을 차례로 눌러 주세요.', 'ordering-help');
   const bank = node('div', undefined, 'ordering-bank'), slots = node('ol', undefined, 'ordering-slots');
-  let order = orderingValue(q).filter(item => Number.isInteger(item) && item >= 0 && item < q.blocks.length);
+  let order = orderingValue(q).map(item => Number.isInteger(item) && item >= 0 && item < q.blocks.length ? item : null);
   order = Array.from({length: q.blocks.length}, (_, slot) => order[slot] ?? null);
   let selected = -1, dragging = -1;
   const save = () => setDraft(q, JSON.stringify(order));
@@ -400,9 +575,19 @@ async function submitQuestion(q, button) {
   try {
     await focusRequest;
     await saveDraft();
-    render(await api('/api/answer', {examId: exam.examId, questionId: q.id, text: drafts[q.id] || '', revision}));
+    const text = drafts[q.id] || '';
+    try { render(await api('/api/answer', {examId: exam.examId, questionId: q.id, text, revision})); }
+    catch (e) {
+      if (!isStale(e)) throw e;
+      // Not started yet, answers moved on elsewhere, or the exam changed: catch up once, then answer if it still applies.
+      let current = await api('/api/exam');
+      if (current.examId === exam.examId && current.webStarted === false) current = await api('/api/start', {examId: exam.examId});
+      const open = current.examId === exam.examId && current.status === 'question' && !(current.feedback || []).some(item => item.questionId === q.id);
+      if (open) { revision = current.revision; render(await api('/api/answer', {examId: exam.examId, questionId: q.id, text, revision})); }
+      else render(current);
+    }
     $('outcome-' + q.id)?.focus?.();
-  } catch (e) { if (!isConflict(e)) questionError(q, e.message); button.disabled = false; }
+  } catch (e) { questionError(q, e.message); button.disabled = false; }
   finally { submitting = false; document.body.classList.remove('busy'); }
 }
 function answerButton(q) {
@@ -456,41 +641,6 @@ function render(data) {
     });
     $('review-list').replaceChildren(...items); $('review').hidden = !items.length;
   }
-  if (data.readOnly) {
-    $('phase').textContent = '지난 시험 돌아보기';
-    if (!finished) {
-      $('notice').hidden = false;
-      $('notice').textContent = '보관한 시험지예요. 당시 답안은 수정하거나 다시 제출할 수 없어요. 채점이 진행 중이라면 완료 후 이 화면을 새로고침해 주세요.';
-    }
-  }
-}
-function historyStatus(item) {
-  return {finished: '채점 완료', grading: '채점 대기 중', question: '진행 중'}[item.status] || item.status;
-}
-function renderHistory(data) {
-  const items = data.exams || [];
-  $('history-list').replaceChildren(...(items.length ? items.map(item => {
-    const row = node('li', undefined, 'history-item');
-    const title = node('strong', item.title, 'history-title');
-    const detail = node('span', historyStatus(item) + ' · ' + item.questionCount + '문항' + (item.score === null || item.score === undefined ? '' : ' · ' + item.score + '점'), 'history-detail');
-    const date = node('time', String(item.createdAt || '').slice(0, 10), 'history-date');
-    const button = node('button', '다시 풀기', 'button'); button.type = 'button';
-    button.addEventListener('click', async () => {
-      button.disabled = true; historyError('새 시험지를 준비하고 있어요…');
-      try {
-        await api('/api/retry', {examId: item.examId});
-        $('history-panel').hidden = true;
-        render(await api('/api/exam'));
-        historyError('');
-      } catch (e) { historyError(e.message); button.disabled = false; }
-    });
-    row.append(node('div', undefined, 'history-copy')); row.firstChild.append(title, detail, date); row.append(button); return row;
-  }) : [node('li', '아직 저장된 시험이 없어요.', 'history-empty')]));
-}
-async function openHistory() {
-  $('history-panel').hidden = false; historyError('불러오는 중…');
-  try { renderHistory(await api('/api/history')); historyError(''); }
-  catch (e) { historyError(e.message); }
 }
 function resetConfirm() {
   $('confirm-text').hidden = true; $('cancel').hidden = true;
@@ -515,27 +665,47 @@ async function submit() {
   try {
     await focusRequest;
     await saveDraft();
-    render(await api('/api/submit', {examId: exam.examId, answers: submittedAnswers, revision}));
+    try { render(await api('/api/submit', {examId: exam.examId, answers: submittedAnswers, revision})); }
+    catch (e) {
+      if (!isStale(e)) throw e;
+      const current = await api('/api/exam');
+      // Already submitted (another window, or a retried click): show the result. Otherwise submit on the current revision.
+      if (current.examId === exam.examId && current.status === 'question') { revision = current.revision; render(await api('/api/submit', {examId: exam.examId, answers: submittedAnswers, revision})); }
+      else render(current);
+    }
     clearBackup(); $('notice').focus?.();
   } catch (e) { error(e.message); $('exam').querySelectorAll('input,textarea,button').forEach(el => { el.disabled = false; }); }
   finally { submitting = false; document.body.classList.remove('busy'); }
 }
 $('submit').addEventListener('click', submit);
 $('cancel').addEventListener('click', () => { resetConfirm(); $('submit').focus?.(); });
-$('history-toggle').addEventListener('click', openHistory);
-$('history-close').addEventListener('click', () => { $('history-panel').hidden = true; });
 $('start').addEventListener('click', async () => {
   if (starting || !exam || exam.webStarted !== false) return;
   starting = true; $('start').disabled = true; document.body.classList.add('busy'); error('');
   try { render(await api('/api/start', {examId: exam.examId})); }
-  catch (e) { error(e.message); $('start').disabled = false; }
+  catch (e) {
+    if (!isStale(e)) { error(e.message); $('start').disabled = false; return; }
+    // The conversation moved to another exam (or this one began elsewhere): start the one on screen now.
+    try {
+      const current = await api('/api/exam');
+      render(current.webStarted === false ? await api('/api/start', {examId: current.examId}) : current);
+      error('');
+    } catch (again) { error(again.message); $('start').disabled = false; }
+  }
   finally { starting = false; document.body.classList.remove('busy'); }
 });
 window.addEventListener('beforeunload', event => {
   if (exam?.status === 'question' && dirty) { event.preventDefault(); event.returnValue = ''; }
 });
 (async () => {
-  try { render(await api('/api/exam')); } catch (e) { $('title').textContent = '시험지를 열지 못했어요'; $('submit-area').hidden = true; error(e.message); return; }
+  // The local server may still be starting when the window opens: try a few times before saying so.
+  for (let attempt = 0; ; attempt++) {
+    try { render(await api('/api/exam')); break; }
+    catch (e) {
+      if (attempt < 4) { await new Promise(done => setTimeout(done, 500 * (attempt + 1))); continue; }
+      $('title').textContent = '시험지를 불러오는 중이에요'; $('submit-area').hidden = true; error(e.message); return;
+    }
+  }
   restoreBackup();
   if (exam.readOnly || exam.status === 'finished') return;
   const poll = async () => {
@@ -544,7 +714,8 @@ window.addEventListener('beforeunload', event => {
     let stopped = false;
     try {
       const data = await api('/api/exam');
-      if (data.examId !== exam.examId) { error('새 시험지가 만들어졌어요. 대화에서 새 시험 링크를 열어주세요.'); $('submit').disabled = true; stopped = true; return; }
+      // The conversation moved to a newer exam: show it rather than leaving a dead page.
+      if (data.examId !== exam.examId) { render(data); error(''); return; }
       // Answers are locked once the status changes, so a full redraw cannot lose typing.
       if (!submitting && (data.status !== exam.status || (data.feedback || []).length !== (exam.feedback || []).length)) render(data);
       stopped = exam.status === 'finished';

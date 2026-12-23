@@ -144,3 +144,18 @@ class UpdateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class OptInTests(unittest.TestCase):
+    def test_startup_install(self):
+        with patch.dict(update_turtleneck.os.environ, {'TURTLENECK_AUTO_UPDATE':'1'}), patch.object(
+                update_turtleneck, 'apply_update', return_value={'status':'UPDATED','message':'ok'}) as apply, patch.object(
+                sys, 'argv', ['update_turtleneck.py','--auto']), redirect_stdout(io.StringIO()):
+            self.assertEqual(update_turtleneck.main(), 0)
+            apply.assert_called_once_with(force=False)
+
+    def test_persistent_opt_in_and_out(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(update_turtleneck, 'package_root', return_value=Path(folder)), redirect_stdout(io.StringIO()):
+            for flag, expected in [('--enable-auto', True), ('--disable-auto', False)]:
+                with patch.object(sys, 'argv', ['update_turtleneck.py', flag]):
+                    self.assertEqual(update_turtleneck.main(), 0)
+                self.assertEqual((Path(folder) / '.turtleneck-auto-update').is_file(), expected)

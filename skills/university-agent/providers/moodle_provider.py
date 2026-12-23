@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from concurrent.futures import ThreadPoolExecutor
 
 from providers.moodle_session import MoodleSession, LoginError, DownloadRestricted, RequestBackoff, check_download_url, check_download_origin
-from providers.moodle_kku import permitted_download_url
+from providers.moodle_kku import permitted_download_url, regular_term_if_empty, selected_term, term_path
 from providers.moodle_site import module_for
 from features import sync_policy
 
@@ -539,6 +539,26 @@ class MoodleTLSProvider:
         parser.feed(html)
         return parser.links
 
+    def get_term_courses(self, year: str, semester: str) -> list[dict[str, Any]]:
+        """Read a KKU enrollment list without changing the live sync scope or cache."""
+        if self.site.key != "kku_tls":
+            raise ValueError("건국대 TLS에서만 학기별 조회를 지원해요.")
+        html = self.session.get(term_path(year, semester))
+        if selected_term(html) != (year, semester):
+            raise ValueError("TLS에서 요청한 학기를 확인하지 못했어요.")
+        rows = {}
+        for href, title in self._links(html):
+            url = urlsplit(urljoin(self.site.origin, href))
+            if url.scheme != "https" or url.hostname != self.site.host or url.path != "/course/view.php":
+                continue
+            key = parse_qs(url.query).get("id", [""])[0]
+            if key.isascii() and key.isdigit():
+                rows[key] = {"id": f"tls-course-{key}", "name": title or f"강좌 {key}",
+                             "url": f"{self.site.origin}/course/view.php?id={key}"}
+        if not rows and "참여중인 강좌가 없습니다" not in html:
+            raise ValueError("TLS 수강 목록 형식을 확인하지 못했어요.")
+        return list(rows.values())
+
     def get_courses(self, _user_id: str) -> list[dict[str, Any]]:
         if self._courses is not None:
             return [dict(course) for course in self._courses]
@@ -546,7 +566,12 @@ class MoodleTLSProvider:
         source = self.site.source
         id_prefix = "tls" if source == "tls" else "moodle"
         for path in self.site.course_paths:
-            links = self._links(self.session.get(path))
+            html = self.session.get(path)
+            if self.site.key == "kku_tls" and path == "/local/ubion/user/":
+                fallback = regular_term_if_empty(html)
+                if fallback and not re.search(r"/course/view\.php\?id=\d+", html):
+                    html = self.session.get(fallback)
+            links = self._links(html)
             seen: set[str] = set()
             for href, title in links:
                 match = re.search(r"/course/view\.php\?id=(\d+)", href)

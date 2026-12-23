@@ -30,6 +30,8 @@ PROMPT = '''역할: 제공된 수업자료로 연습문제를 만들고 채점�
 - 객관식은 중복 없는 선택지와 하나의 정답을 만든다. 단답형은 의미가 같은 표현을 허용하고, 서술형·코딩은 평가 기준별로 판단한다.
 - 순서 배열형은 `blocks`의 각 블록을 한 번씩 올바른 순서로 배치하게 만들고, 정답은 블록 번호 배열로 보관한다.
 - 코딩 자료는 예제 기반 오류 수정이나 실행 결과 예측 문제를 우선한다. 코드를 실행하지 않는다.
+- 출제 시 보기 순서나 힌트만 바꾼 문항은 반복하지 않는다. 코드 빈칸 선택형은 mcq로 만들고 code에 줄바꿈과 들여쓰기를 보존한다. 선택지 번호 대신 내용으로 해설한다.
+- 그래프·트리·흐름을 실제로 읽어야 하는 문제는 자료에 명시된 노드·간선·방향·가중치만 사용해 `visual.kind: "mermaid"`와 `graph TD` 또는 `flowchart LR` 내용을 붙일 수 있다. 행렬은 table을 우선하며, 정의 문제에 장식용 Mermaid를 붙이지 않는다.
 - 각 문제에는 핵심 개념, 해설, 평가 기준, 실제 자료의 위치와 짧은 원문 근거를 포함한다.
 - 생성 결과는 JSON으로 한 번에 제출한다. 유형에 필요 없는 선택 필드나 빈 배열·빈 문자열은 반복하지 않는다. 해설·힌트·평가 기준은 정답 판단에 필요한 내용만 간결하게 쓰고, 코드·조건·근거는 생략하지 않는다.
 - 개념 중요도는 `importanceBySource`로 출처별로 나눈다. 에타 강의평, AI 평가, 인터넷 평가,
@@ -65,7 +67,43 @@ VISUAL_CUES = (
     'chart', 'screenshot', 'figure', 'visual',
 )
 IMAGE_SOURCES = {'material', 'generated', 'web', 'user'}
-VISUAL_KINDS = {'formula', 'table', 'code', 'diagram'}
+VISUAL_KINDS = {'formula', 'table', 'code', 'diagram', 'mermaid'}
+
+
+def _checked_mermaid(content):
+    """Accept the small, deterministic Mermaid subset rendered by the local exam UI."""
+    if not isinstance(content, str) or not content.strip() or len(content) > 12000:
+        raise ValueError('Mermaid 도식은 1~12000자의 비어 있지 않은 문자열이어야 합니다.')
+    if re.search(r'<\s*(script|iframe|object)\b|https?://|\b(?:click|href|linkStyle|classDef|style)\b|%%\s*\{', content, re.I):
+        raise ValueError('Mermaid 도식에 실행 태그·외부 주소·상호작용 설정을 넣을 수 없습니다.')
+    content = re.sub(r'^(\s*(?:graph|flowchart)\s+(?:TD|TB|BT|LR|RL))\s*;', r'\1\n', content, flags=re.I)
+    lines = [line.strip() for line in content.splitlines() if line.strip() and not line.strip().startswith('%%')]
+    if not lines or not re.match(r'^(?:graph|flowchart)\s+(?:TD|TB|BT|LR|RL)\b', lines[0], re.I):
+        raise ValueError('Mermaid 도식은 graph/flowchart와 TD·TB·BT·LR·RL 방향으로 시작해야 합니다.')
+    if any(any(ord(ch) < 32 and ch not in '\t' for ch in line) for line in lines):
+        raise ValueError('Mermaid 도식에 허용되지 않는 제어 문자가 있습니다.')
+    statements = [part.strip() for line in lines[1:] for part in line.split(';') if part.strip()]
+    if not statements or len(statements) > 120:
+        raise ValueError('Mermaid 도식의 문장 수를 확인해주세요.')
+    node_ids, edge_count = set(), 0
+    node_token = re.compile(r'^([A-Za-z0-9_][A-Za-z0-9_-]{0,39})(?:\s*(?:\[.*\]|\(\(.*\)\)|\{.*\}|\(.*\)))?$')
+    edge_token = re.compile(r'\s*(?:-->|---|==>|-\.->)\s*(?:\|[^|]{0,200}\|\s*)?')
+    for statement in statements:
+        tokens = edge_token.split(statement)
+        if len(tokens) > 1:
+            edge_count += len(tokens) - 1
+            if edge_count > 80:
+                raise ValueError('Mermaid 도식의 연결선은 80개 이하여야 합니다.')
+        for token in tokens:
+            parsed = node_token.match(token)
+            if not parsed:
+                raise ValueError('Mermaid 노드·연결선 형식을 확인해주세요.')
+            node_ids.add(parsed.group(1))
+            if len(node_ids) > 40:
+                raise ValueError('Mermaid 도식의 노드는 40개 이하여야 합니다.')
+    if not node_ids:
+        raise ValueError('Mermaid 도식에 노드가 없습니다.')
+    return '\n'.join(lines)
 
 
 def study_intent(text):
@@ -319,7 +357,8 @@ def validate_generated(data, state):
         q = dict(q)
         for key in ('id', 'question', 'answer', 'explanation', 'concept', 'hint'):
             required_text(q, key)
-        if q['answer'].strip().casefold() in q['hint'].casefold():
+        # An O/X answer is one letter or word, which ordinary hints contain ("O(n)", "참고").
+        if q.get('type') != 'truefalse' and q['answer'].strip().casefold() in q['hint'].casefold():
             raise ValueError('힌트에 정답이 그대로 포함되어 있습니다.')
         expected = state['settings']['types'][index]
         if q['id'] in ids or not isinstance(q.get('type'), str) or not re.fullmatch(r'[a-z][a-z0-9_]{0,39}', q['type']) or q['type'] == 'auto' or (expected != 'auto' and q['type'] != expected):
@@ -349,6 +388,18 @@ def validate_generated(data, state):
         q['keywords'] = q.get('keywords', [])
         if not isinstance(q['code'], str) or len(q['code']) > 50000 or not isinstance(q['language'], str):
             raise ValueError('코드/언어 형식 오류')
+        fence = re.search(r'```([\w+#.-]*)[ \t]*\r?\n(.*?)\r?\n[ \t]*```', q['question'], re.S)
+        if fence and not q['code'] and q['question'].count('```') == 2:
+            stem = (q['question'][:fence.start()] + '\n' + q['question'][fence.end():]).strip()
+            if stem and fence[2].strip():
+                if fence[1].casefold() == 'mermaid':
+                    if q.get('visual') is not None:
+                        raise ValueError('Mermaid 도식은 visual에 한 번만 넣어 주세요.')
+                    q['visual'] = {'kind': 'mermaid', 'content': fence[2]}
+                else:
+                    q['code'] = fence[2]
+                    q['language'] = q['language'] or fence[1]
+                q['question'] = stem
         if q['type'] in ('code_fix', 'code_output') and not q['code'].strip():
             raise ValueError('코딩 문항에는 예제 코드가 필요합니다.')
         if not isinstance(q['keywords'], list) or any(not isinstance(k, str) or not k.strip() for k in q['keywords']):
@@ -405,7 +456,7 @@ def validate_generated(data, state):
         checked_visual = None
         if visual is not None:
             if not isinstance(visual, dict) or visual.get('kind') not in VISUAL_KINDS:
-                raise ValueError('코드화된 시각 요소는 formula, table, code, diagram 중 하나여야 합니다.')
+                raise ValueError('코드화된 시각 요소는 formula, table, code, diagram, mermaid 중 하나여야 합니다.')
             content = visual.get('content')
             if visual['kind'] == 'diagram':
                 if not isinstance(content, dict):
@@ -422,13 +473,23 @@ def validate_generated(data, state):
                         raise ValueError('diagram 노드 id/label을 확인해주세요.')
                     node_ids.add(node['id'])
                     checked_nodes.append({'id': node['id'], 'label': node['label'][:200]})
+                    for key in ('x', 'y'):
+                        if type(node.get(key)) in (int, float) and 0 <= node[key] <= 10000:
+                            checked_nodes[-1][key] = node[key]
                 checked_edges = []
                 for edge in edges:
                     if (not isinstance(edge, dict) or edge.get('from') not in node_ids or edge.get('to') not in node_ids
                             or (edge.get('label') is not None and (not isinstance(edge['label'], str) or len(edge['label']) > 200))):
                         raise ValueError('diagram 연결선의 출발·도착 노드를 확인해주세요.')
                     checked_edges.append({'from': edge['from'], 'to': edge['to'], 'label': str(edge.get('label') or '')[:200]})
-                checked_visual = {'kind': 'diagram', 'content': {'nodes': checked_nodes, 'edges': checked_edges}}
+                    if type(edge.get('arrow')) is bool:
+                        checked_edges[-1]['arrow'] = edge['arrow']
+                diagram = {'nodes': checked_nodes, 'edges': checked_edges}
+                if content.get('direction') in ('TD','TB','BT','LR','RL'):
+                    diagram['direction'] = content['direction']
+                checked_visual = {'kind': 'diagram', 'content': diagram}
+            elif visual['kind'] == 'mermaid':
+                checked_visual = {'kind': 'mermaid', 'content': _checked_mermaid(content), 'language': 'mermaid'}
             else:
                 if not isinstance(content, str) or not content.strip() or len(content) > 12000:
                     raise ValueError('코드화된 시각 요소의 내용은 1~12000자여야 합니다.')
@@ -464,8 +525,14 @@ def validate_generated(data, state):
                     })
         question_text = str(q.get('question') or '').casefold()
         visual_question = any(cue.casefold() in question_text for cue in VISUAL_CUES)
+        if re.search(r'(?:다음|아래|위의|제시된|주어진)\s*(?:그래프|그림|행렬|트리)', question_text) and not resolved_images and checked_visual and checked_visual['kind'] in ('code', 'formula'):
+            raise ValueError('참조하는 도식에는 그림이나 표를 연결하세요.')
+        visual_question |= bool(re.search(r'(?:다음|아래|위의|제시된|주어진)\s*(?:인접\s*|거리\s*)?(?:행렬|트리|표를|표에서|흐름도)', question_text))
+        has_code = q['code'].strip() or (checked_visual and checked_visual.get('kind') == 'code')
+        if not has_code and not resolved_images and re.search(r'(?:다음|아래|주어진|제시된)\s*(?:코드|프로그램)', question_text) and '```' not in question_text and '\n' not in question_text:
+            raise ValueError('코드를 참조한 문항에는 code 필드에 실제 코드를 넣어 주세요.')
         if visual_question and not resolved_images and not checked_visual:
-            raise ValueError('그림·도표·그래프를 요구하는 문항에는 실제 이미지가 필요합니다.')
+            raise ValueError('그림·도표·그래프를 요구하는 문항에는 실제 이미지가 필요하거나 검증된 시각자료 블록이 필요합니다.')
         if requires_image and not resolved_images:
             raise ValueError('이미지 문항으로 표시했지만 실제 이미지가 연결되지 않았습니다.')
         q['evidence'] = evidence(q.get('evidence'), state['sources'])
@@ -486,11 +553,11 @@ def current(state):
                 'answer': '시험지가 저장됐어요. 터틀넥 시험 화면을 열어 풀어보세요.'}
     if state['settings'].get('delivery') in ('batch', 'web'):
         done = {h['questionId'] for h in state['history']}
-        return {'status': 'questions', 'questions': [{k: q[k] for k in ('id', 'type', 'question', 'options')}
+        return {'status': 'questions', 'questions': [{k: q[k] for k in ('id', 'type', 'question', 'options', 'code', 'language', 'visual', 'blocks', 'responseFormat') if k in q}
                 for q in state['questions'] if q['id'] not in done], 'total': len(state['questions']),
                 'answer': '수업자료 기반 문제입니다. 답을 한 번에 보내 주세요. 문항별로 힌트·건너뛰기·정답 보기·중단을 사용할 수 있어요.'}
     q = state['questions'][state['index']]
-    return {'status': 'question', 'question': {k: q[k] for k in ('id', 'type', 'question', 'options')},
+    return {'status': 'question', 'question': {k: q[k] for k in ('id', 'type', 'question', 'options', 'code', 'language', 'visual', 'blocks', 'responseFormat') if k in q},
             'position': state['index'] + 1, 'total': len(state['questions']),
             'answer': '수업자료 기반 문제입니다. 한 문제씩 답해 주세요. 힌트·건너뛰기·정답 보기·중단을 사용할 수 있어요.'}
 
@@ -532,7 +599,62 @@ def _ox_answer(answer):
     raise ValueError('O/X 문항의 정답은 O(참) 또는 X(거짓)여야 합니다.')
 
 
+def _order_indices(answer, count):
+    try:
+        values = json.loads(answer)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(values, list) or len(values) != count or any(type(i) is not int for i in values):
+        return None
+    if sorted(values) == list(range(1, count + 1)):
+        return [i - 1 for i in values]
+    return values if sorted(values) == list(range(count)) else None
+
+
+def _prepare_positions(items):
+    rng = random.SystemRandom()
+    groups = {}
+    for q in items:
+        if q.get('responseFormat') == 'ordering':
+            blocks = q['blocks']
+            indices = _order_indices(q['answer'], len(blocks))
+            if indices is None:
+                raise ValueError('순서형 정답은 모든 블록 번호를 한 번씩 넣은 JSON 배열이어야 합니다.')
+            correct = [blocks[i] for i in indices]
+            shuffled = list(blocks)
+            rng.shuffle(shuffled)
+            if len(blocks) > 2 and shuffled == correct:
+                shuffled = shuffled[1:] + shuffled[:1]
+            q['blocks'] = shuffled
+            q['answer'] = json.dumps([shuffled.index(x) for x in correct])
+        if q.get('responseFormat') == 'choice' and q.get('type') != 'truefalse':  # O always comes before X
+            # Positional combinations and explanations must retain their original meaning.
+            fields = [q.get(k) or '' for k in ('question', 'hint', 'explanation')]
+            if any(re.search(r'[①-⑳]|\d+\s*번|(?:option|choice)\s*[a-z0-9]\b', text, re.I)
+                   for text in fields + q['options']):
+                continue
+            if any(re.search(r'위의? (?:모두|보기)|모두 (?:옳|맞|틀)|(?:all|none|both) of', text, re.I)
+                   for text in q['options']):
+                continue
+            groups.setdefault(len(q['options']), []).append(q)
+    for n, group in groups.items():
+        positions = list(range(n))
+        rng.shuffle(positions)
+        targets = [positions[i % n] for i in range(len(group))]
+        rng.shuffle(targets)
+        for q, target in zip(group, targets):
+            options = list(q['options'])
+            options.remove(q['answer'])
+            rng.shuffle(options)
+            options.insert(target, q['answer'])
+            q['options'] = options
+
+
 def _feedback_answer(question):
+    if question.get('responseFormat') == 'ordering':
+        indices = _order_indices(question['answer'], len(question['blocks']))
+        if indices is not None:
+            return ' → '.join(question['blocks'][i] for i in indices)
     if question.get('responseFormat') == 'multi_choice':
         return ', '.join(question.get('correctAnswers') or [question['answer']])
     return question['answer']
@@ -558,7 +680,8 @@ def _auto_web_result(question, submitted):
             correct = selected == set(question.get('correctAnswers') or [question['answer']])
     elif response_format == 'ordering':
         try:
-            correct = json.loads(submitted or '[]') == json.loads(question['answer'])
+            expected = _order_indices(question['answer'], len(question['blocks']))
+            correct = expected is not None and _order_indices(submitted, len(expected)) == expected
         except (TypeError, ValueError):
             correct = False
     elif question.get('acceptedAnswers'):
@@ -1327,6 +1450,7 @@ class StudySession:
             if not items:
                 state.update(phase='finished', questions=[], history=[], shortageReason=event['data']['shortageReason'])
                 return {'status': 'insufficient', 'answer': '읽은 자료로 근거 있는 문제를 만들 수 없습니다. 다른 자료를 선택하거나 파일을 첨부해주세요.', 'reason': event['data']['shortageReason']}
+            _prepare_positions(items)
             state.update(phase='question', webStarted=False, questions=items, index=0, history=[], hinted=False,
                          hintedIds=[], examId=secrets.token_hex(12), drafts={}, immediateFeedback=True,
                          webFeedback=[], webAnsweredIds=[], draftRevision=0)
@@ -1467,7 +1591,7 @@ class StudySession:
                         'failures': failures, 'truncated': truncated,
                         'answer': '이 자료에서 정리해 둔 핵심 개념을 바로 가져왔어요.',
                         'nextCommands': ['문제 10개 풀기', '문제 20개 풀기(권장)', '개념 다시 설명해줘']}
-        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'requiresImage': False, 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'visual': {'kind': 'formula|table|code|diagram', 'content': '바이너리 이미지 대신 표시할 안전한 구조화 내용', 'language': '선택'}, 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
+        contract = {'questions': [{'id': 'q1', 'type': '설정된 유형 식별자', 'typeLabel': '새 유형의 표시 이름', 'responseFormat': 'choice|multi_choice|text|code|ordering', 'blocks': ['순서 배열형 블록 1', '순서 배열형 블록 2'], 'pairs': [{'prompt': '짝짓기 왼쪽', 'answer': '짝짓기 오른쪽'}], 'points': 10, 'code': '코딩 문항의 예제 코드', 'language': 'java 등', 'keywords': ['핵심 용어'], 'question': '질문', 'options': ['선택지 (choice만)'], 'correctAnswers': ['복수 선택 정답 원문'], 'answer': '정답 선택지 원문 또는 블록 번호 배열', 'acceptedAnswers': ['단답 허용 표현'], 'formula': '{x}+1', 'tolerance': 0.01, 'units': [{'name': '단위', 'multiplier': 1}], 'explanation': '해설', 'rubric': ['주요 키워드와 의미적 충족 조건'], 'concept': '핵심 개념', 'hint': '정답을 누설하지 않는 힌트', 'requiresImage': False, 'images': [{'ref': 'SOURCE에 있는 이미지 ref', 'alt': '이미지 설명'}], 'visual': {'kind': 'formula|table|code|diagram|mermaid', 'content': '바이너리 이미지 대신 표시할 안전한 구조화 내용. Mermaid는 graph TD/LR로 시작', 'language': '선택'}, 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}], 'shortageReason': '문항 부족 시 사유'}
         if state['settings']['mode'] == 'concepts':
             contract = {'concepts': [{'concept': '개념', 'explanation': '설명', 'evidence': [{'resourceId': '자료 ID', 'location': '정확한 위치', 'quote': '연속된 원문'}]}]}
         if schema_only:
@@ -1476,7 +1600,7 @@ class StudySession:
                 'answer': '읽은 자료 범위에서 준비합니다: ' + ', '.join(dict.fromkeys(s['name'] for s in sources)),
                 'failures': failures, 'truncated': truncated,
                 'sourceLocations': [{'resourceId': s['resourceId'], 'name': s['name'], 'location': s['location']} for s in sources],
-                'hostOnly': {'instruction': PROMPT + '\nstudyContext의 메모는 사용자 제공 참고 정보다. 자료 본문 인용과 분리해 사용하고, 메모 자체를 정답 근거로 인용하지 않는다. learningFocus는 먼저 복습할 개념을 정하는 참고 자료이며, SOURCE의 근거가 없으면 새 사실을 만들지 않는다. SOURCE의 images에는 PDF/PPT에서 추출한 이미지 ref가 있다. 그림·도표·그래프·화면처럼 시각 정보가 필요한 문항은 requiresImage=true와 실제 images ref를 함께 제출한다. 이미지가 없으면 텍스트 문제로 대체하지 말고 shortageReason에 적는다. 임의 경로나 확인되지 않은 외부 이미지를 만들지 않는다.',
+                'hostOnly': {'instruction': PROMPT + '\nstudyContext의 메모는 사용자 제공 참고 정보다. 자료 본문 인용과 분리해 사용하고, 메모 자체를 정답 근거로 인용하지 않는다. learningFocus는 먼저 복습할 개념을 정하는 참고 자료이며, SOURCE의 근거가 없으면 새 사실을 만들지 않는다. SOURCE의 images에는 PDF/PPT에서 추출한 이미지 ref가 있다. 그림·도표·그래프·화면처럼 시각 정보가 필요한 문항은 requiresImage=true와 실제 images ref를 함께 제출한다. 원본 이미지가 없어도 자료의 노드·간선·방향이 본문에 명시된 그래프/트리 문제는 visual.kind=mermaid와 graph TD 또는 flowchart LR 형식의 실제 Mermaid 내용을 함께 제출할 수 있다. Mermaid에는 자료에 없는 노드·간선·가중치를 만들지 말고, 행렬은 table을 사용한다. 이미지와 Mermaid 모두 불충분하면 텍스트 문제로 몰래 대체하지 말고 shortageReason에 적는다. 임의 경로나 확인되지 않은 외부 이미지를 만들지 않는다.',
                              'courseName': next((c['name'] for c in self.provider.get_courses(self.user) if c['id'] == state['selection'].get('courseId')), state['selection'].get('attachmentTitle', '첨부 자료')),
                              'settings': state['settings'], 'studyContext': state.get('focusNotes', []), 'learningFocus': learning_focus,
                              'schema': contract, 'SOURCE': sources}}
