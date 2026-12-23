@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from features.academic_alerts import collect_alerts, fingerprint, format_alerts, format_daily_report, notice_ids, resource_fingerprint
+from features.autonomous_sync import PENDING_KEY, merge_pending_ids
 from features.deadlines import deadline
 from features.secret_boundary import redact_output
 from providers.credentials import load_active_alias, load_username, profile_db_path, site_key
@@ -208,6 +209,9 @@ def _run_once(*, sync: bool = True, send_notification: bool = True, force_report
             item for item in data.get("resources", [])
             if current_resources.get(str(item.get("id"))) != previous_resources.get(str(item.get("id")))
         ]
+        changed_resource_ids = {str(item.get("id")) for item in data["resourceChanges"] if item.get("id")}
+        current_pending = json.loads(merge_pending_ids(state, changed_resource_ids))
+        data["autonomousPendingCount"] = len(current_pending)
         changed = force_report or previous_fingerprint is None or previous_fingerprint != fingerprint(data) or bool(data["resourceChanges"])
         report = format_alerts(data, changed=changed)
         with closing(LocalDatabase(db_path)) as database:
@@ -215,6 +219,7 @@ def _run_once(*, sync: bool = True, send_notification: bool = True, force_report
                 "watch_alert_fingerprint": fingerprint(data),
                 "watch_notice_ids": json.dumps(sorted(current_notice_ids), ensure_ascii=False),
                 "watch_resource_fingerprint": json.dumps(current_resources, ensure_ascii=False, sort_keys=True),
+                PENDING_KEY: json.dumps(current_pending, ensure_ascii=False),
                 "watch_checked_at": datetime.now(timezone.utc).isoformat(),
             })
         if report:

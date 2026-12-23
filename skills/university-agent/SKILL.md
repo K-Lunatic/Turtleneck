@@ -70,6 +70,8 @@ GradKUya 성적·졸업·시간표 계산 요청은 [GradKUya 계약](references
 - 사용자가 직접 만들기 어려워하면 TLS에서 `내 강좌` 또는 `자율강좌` 메뉴를 열고 `강좌 만들기`를 선택하는 일반적인 흐름만 안내한다. 학교 화면의 버튼 이름이 다르면 실제 화면을 기준으로 다시 확인하며, 강좌 생성이 끝났다고 추측하지 않는다.
 - 강좌 생성·복구·업로드·수정은 학습 안내와 별개의 원격 작업이다. 소유자와 운영 권한을 확인하고, 무엇을 만들거나 바꿀지와 대상 강좌를 사용자에게 보여준 뒤 그 순간의 별도 승인을 받아야 한다. 사용자가 원격 강좌를 원하지 않으면 로컬 학습 흐름만 계속한다.
 
+자료 변경이 감지되면 [references/autonomous-sync.md](references/autonomous-sync.md)의 흐름을 따른다. `academic_watch.py`는 변경 자료를 `autonomous_pending_resource_ids`에 누적하고, `scripts/autonomous_course_sync.py --plan`은 이를 과목·주차별로 정리한다. 계획은 먼저 로컬에서 개념·근거·문제 제작 대상으로 만들며, 제한 자료는 제외한다. 실제 자율강좌 업로드와 문제 저장은 별도 즉시 확인과 대상·권한·양식 재검증 뒤에만 실행한다. 원격 반영 검증 전에는 대기 목록을 완료 처리하지 않으며, 성공 후에만 `--mark-processed`를 사용한다.
+
 ### 분석 전 확인과 공용 학습 프로필
 
 - 개념 파악·자료 분석·학습 스타일 확인을 새로 시작할 때는 먼저 범위를 묻는다. 기본 확인 범위는 동기화된 TLS 자료와 이 기기의 저장된 분석·풀이 기록이다. 사용자가 동의하기 전에는 원문을 읽거나 새 분석을 만들지 않는다.
@@ -119,8 +121,16 @@ The Turtleneck autonomous-course flow is opt-in and local-only until the user ex
 
 After the user explicitly selects a verified course with `autonomous-course-verify --url <url> --remember-watch`, scheduled TLS refreshes also read that course's visible topic/activity structure. The structure is checked at most every six hours unless the user forces a refresh; it stores a local fingerprint and snapshot, reports change categories, and never uploads, deletes, or replaces remote content automatically. A failed owner check or fetch is reported separately while ordinary academic sync continues; the previous snapshot is never presented as current.
 
-Inside that one course, create one topic per actual subject and use neutral labels such as `과목명 · 모의시험`. Visible course, topic, category and question names must reject `족보`, `기출`, `출제` and equivalent past-exam wording. Never create a live course, upload images/questions, or retry/delete failed remote objects without a separate immediate confirmation. After any approved creation, verify the exact course ID and an authenticated `운영자`/`교수` role plus the live restore form before continuing; otherwise stop and report the result. The current TLS inspection did not confirm a direct Moodle XML import route, so exporting XML locally must not be described as a successful TLS upload.
+Inside that one course, create one topic per actual subject and use neutral labels such as `과목명 · 모의시험`. Visible course, topic, category and question names must reject `족보`, `기출`, `출제` and equivalent past-exam wording. Never create a live course, upload a resource, import questions, or retry/delete failed remote objects without a separate immediate confirmation. After any approved creation, verify the exact course ID and an authenticated `운영자`/`교수` role plus the live form for the requested operation before continuing; otherwise stop and report the result.
 Treat the reported 1 GB/s as a school-wide shared instantaneous bandwidth, not a per-student allowance or a daily quota. Metadata sync is relatively small, but original files, HLS audio/video segments, retries and remote writes all consume that bandwidth. If the school means 1 Gbps rather than 1 GB/s, the practical ceiling is about 125 MB/s. Full-lecture extraction is therefore never automatic or batch-enabled; prefer a requested transcription window and reuse a verified local copy. Remote writes remain opt-in only; reject backups containing files or activities before login/upload, and never batch-create courses, quizzes or media. Until the school confirms the exact unit, peak policy and current usage, do not describe media extraction or autonomous-course writes as safe for school-wide rollout.
+
+### 자료 파일과 문제은행을 구분한다
+
+- 사용자가 “시험문제를 만들어 퀴즈에 넣어”, “문제은행에 넣어”, “XML을 문제은행에 가져와”라고 요청한 경우, XML을 일반 `파일`/`자료` 리소스로 올리지 않는다. 문제은행의 실제 `가져오기` 화면으로 Moodle XML을 가져온 뒤, 가져온 문항을 대상 퀴즈에 추가하고 문항 수·문항명을 다시 확인한다.
+- 사용자가 단순히 참고 파일을 보관해 달라고 한 경우에만 일반 파일 리소스 업로드를 고려한다. `reference-xml`은 로컬 보관용 중립 XML이며, 문제은행 가져오기를 대신하지 않는다.
+- 문제은행 가져오기 경로는 `/question/import.php` 같은 주소를 추측하지 말고, 확인된 강좌의 `문제 은행` 링크와 그 화면의 `가져오기` 링크에서 얻는다. 가져오기 화면이 확인되지 않으면 파일 리소스로 우회하거나 성공했다고 말하지 말고, 실제로 막힌 단계와 이유를 보고한다.
+- 문제은행에 문항을 가져온 것과 퀴즈에 문항이 출제된 것은 별도 상태다. 둘 다 완료된 뒤에만 “퀴즈에 반영됨”으로 보고하며, 퀴즈 편집 화면에서 `출제 문제 수`와 대상 문항을 확인한다. 이미지가 들어간 Moodle XML은 가져오기 결과에서 이미지 표시 여부도 확인한다.
+- 이미 유효한 TLS 세션·자격 증명이 있으면 같은 세션과 보조 앱/Provider를 재사용한다. 사용자가 화면을 열어 달라고 하지 않은 이상 로그인 창이나 새 브라우저를 반복해서 띄우지 않는다. 세션이 만료되었거나 실제 화면 확인이 필요한 경우에만 다시 연결한다.
 
 ## Team boundary
 
@@ -203,6 +213,7 @@ python3 scripts/run_agent.py study-materials --course "자료구조"
 python3 scripts/run_agent.py study-materials --course "자료구조" --resource "3주차"
 python3 scripts/run_agent.py study-notes --course "자료구조"
 python3 scripts/run_agent.py study-insights --course "자료구조"
+python3 scripts/autonomous_course_sync.py --plan
 python3 scripts/run_agent.py tls-quiz-xml --exam-id '<저장된 시험 ID>' --output '<로컬 XML 경로>'
 # 사용자가 제공한 참고 파일을 로컬 보관용 Moodle XML로 저장 (자동 업로드하지 않음)
 python3 scripts/run_agent.py reference-xml --input '<참고 파일 경로>' --output '<로컬 XML 경로>'
