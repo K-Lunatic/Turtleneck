@@ -61,6 +61,17 @@ def validate_command(args: Namespace) -> None:
         raise ExecutionPolicyError(
             "원격 활동·문항 변경은 미리보기만으로 저장하지 않아요. 대상과 변경 내용을 확인한 뒤 --apply를 지정해 주세요."
         )
+    if command == "mesh":
+        from features.mesh import GRANTS, HOST_ONLY
+
+        mesh_args = list(getattr(args, "mesh_args", None) or [])
+        action = mesh_args[0] if mesh_args else ""
+        if action in HOST_ONLY:
+            raise ExecutionPolicyError("Mesh 데몬은 앱이 직접 실행해요. 실행기에서는 시작하지 않아요.")
+        if action in GRANTS and "--confirm" not in mesh_args:
+            raise ExecutionPolicyError(
+                "다른 기기에 접근을 허용하는 명령이에요. 사용자가 두 기기의 확인 코드를 비교해 승인한 뒤 --confirm을 지정해 주세요."
+            )
     if command == "tls-backup-restore":
         if getattr(args, "execute", False) and not getattr(args, "apply", False):
             raise ExecutionPolicyError(
